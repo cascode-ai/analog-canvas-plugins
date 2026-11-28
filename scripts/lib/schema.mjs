@@ -31,7 +31,7 @@ export function createValidator(root) {
     else if (Array.isArray(value)) visitArray(schema, value, pointer, errors)
     else if (typeOf(value) === 'object') visitObject(schema, value, pointer, errors)
     if (schema.if !== undefined) {
-      const branch = collect(schema.if, value, pointer).length === 0 ? schema.then : schema.else
+      const branch = errorsOf(schema.if, value, pointer).length === 0 ? schema.then : schema.else
       if (branch !== undefined) visit(branch, value, pointer, errors)
     }
   }
@@ -72,13 +72,13 @@ export function createValidator(root) {
     }
   }
 
-  function collect(schema, value, pointer) {
+  function errorsOf(schema, value, pointer) {
     const errors = []
     visit(schema, value, pointer, errors)
     return errors
   }
 
-  return value => collect(root, value, '')
+  return value => errorsOf(root, value, '')
 }
 
 function checkKeywords(schema, at) {

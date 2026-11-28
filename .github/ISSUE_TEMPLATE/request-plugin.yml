@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        A plugin runs outside Canvas and uses only its published interfaces and released artifacts. A change to Canvas itself, such as a format reader or writer, an MCP tool or an editor feature, belongs in the [Canvas repository](https://github.com/cascode-ai/analog-canvas/issues).
+        First check that it is a plugin: [CONTRIBUTING.md](https://github.com/cascode-ai/analog-canvas-plugins/blob/main/CONTRIBUTING.md) asks three questions.
   - type: textarea
     id: task
     attributes:

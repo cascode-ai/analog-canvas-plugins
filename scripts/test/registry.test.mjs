@@ -295,3 +295,33 @@ test('inside GitHub Actions, also prints each problem as an annotation on its fi
       'which is Canvas source; plugins use only published interfaces and released Canvas artifacts (RULES.md rule 3)',
   )
 })
+
+test('names a missing README', async t => {
+  const root = await copyFixture(t, 'valid')
+  await rm(join(root, 'README.md'))
+
+  const result = await registry(root)
+
+  assert.equal(result.code, 1)
+  assert.equal(result.stderr, 'README.md: readme-table: is missing\n1 problem; nothing was written.\n')
+})
+
+test('names plugins/ or archive/ when it is a file instead of a folder', async t => {
+  const root = await copyFixture(t, 'valid')
+  await rm(join(root, 'archive'), { recursive: true })
+  await writeFile(join(root, 'archive'), 'Not a folder.\n')
+
+  const result = await registry(root)
+
+  assert.equal(result.code, 1)
+  assert.equal(result.stderr, 'archive: plugin-folder: must be a folder\n1 problem; nothing was written.\n')
+})
+
+test('rejects an unknown option and prints the usage', async t => {
+  const root = await copyFixture(t, 'valid')
+
+  const result = await registry(root, ['--fix'])
+
+  assert.equal(result.code, 2)
+  assert.match(result.stderr, /^Usage: node scripts\/registry\.mjs \[--check\] \[--root <dir>\]$/m)
+})

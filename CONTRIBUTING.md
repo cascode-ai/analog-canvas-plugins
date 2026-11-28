@@ -8,29 +8,23 @@ A plugin is a tool or content that runs outside Canvas and talks to Canvas only 
 
 Anything that changes Canvas itself, such as a format reader or writer, an MCP tool or an editor feature, goes to the [Canvas repository](https://github.com/cascode-ai/analog-canvas/issues) as a request or pull request. So does a request for an interface Canvas does not publish yet.
 
-Each change is one pull request from a fork, and every pull request runs the [check](#the-check).
+Each change is one pull request; contributors open it from a fork. [The check](#the-check) runs on every pull request.
 
 ## Register an existing repository
 
-Your code, issues and releases stay in your repository. It must be public and have at least one Release.
-
-1. Add `plugins/<id>/canvas-plugin.json` with `source` and `install`; see [the manifest](#the-manifest).
-2. Add nothing else to the folder.
-3. Run `node --run build` to add your row to the README table, or let the pull-request check tell you what to change.
+Your code, issues and releases stay in your repository, which must be public and have at least one Release. Add `plugins/<id>/canvas-plugin.json` with `source` and `install`; see [the manifest](#the-manifest).
 
 ## Make a hosted plugin
 
-A hosted plugin keeps its code in its folder here. The folder holds its manifest with `version` and `build`, a `README.md` with the sections "Install" and "Use with Canvas", its own `LICENSE`, and its code.
-
-The check validates hosted folders. CI does not yet build, test or release them, so a plugin that needs releases now should register its own repository.
+A hosted plugin keeps its code in its folder here, and its manifest has `version` and `build`; [the check](#the-check) lists what else the folder holds. CI does not yet build, test or release hosted plugins, so a plugin that needs releases now should register its own repository.
 
 ## Adopt a plugin
 
-`archive/` holds unlisted, unbuilt plugins waiting for a maintainer. To adopt one, move its folder to `plugins/`, add your login to `maintainers`, make it pass the check, and open a pull request.
+To adopt a plugin whose maintainers left, open a pull request that adds your login to its `maintainers`. `archive/` holds unlisted, unbuilt plugins waiting for a maintainer; to adopt one of those, also move its folder to `plugins/` and make it pass the check.
 
 ## Request a plugin
 
-Open a [plugin request](https://github.com/cascode-ai/analog-canvas-plugins/issues/new?template=request-plugin.yml). Requests are labelled `help wanted`, so anyone can pick one up; say so on the issue before you start.
+Open a [plugin request](https://github.com/cascode-ai/analog-canvas-plugins/issues/new?template=request-plugin.yml). [Open requests](https://github.com/cascode-ai/analog-canvas-plugins/labels/help%20wanted) wait for anyone to pick them up; say so on the issue before you start.
 
 ## The manifest
 
@@ -50,7 +44,7 @@ Open a [plugin request](https://github.com/cascode-ai/analog-canvas-plugins/issu
 
 ## The check
 
-Every pull request runs `node --run test` and `node --run check` with Node 24. The check names the file and the rule for each problem. `node --run build` regenerates the README table and writes `_site/index.json`, the list each merge publishes.
+Pull requests run `node --run check`, which names the file and the rule for each problem. Run it locally with Node 24; `node --run build` also regenerates the README table and writes `_site/index.json`, the list each merge publishes.
 
 The check requires that:
 
@@ -63,4 +57,4 @@ The check requires that:
 
 ## Merging
 
-`chenzc24` and `Arcadia-1` are the core maintainers. Their own pull requests merge once the checks pass. Everyone else contributes from a fork, and a core maintainer reviews and merges. Plugin maintainers are listed in their manifests, not in CODEOWNERS, and hold no repository permission.
+`chenzc24` and `Arcadia-1` are the core maintainers. Their own pull requests merge once the checks pass. Everyone else's pull requests are reviewed and merged by a core maintainer. Plugin maintainers are listed in their manifests, not in CODEOWNERS, and hold no repository permission.
