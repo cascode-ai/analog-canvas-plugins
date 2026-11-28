@@ -1,0 +1,11 @@
+{
+  "id": "template",
+  "name": "Netlist reader",
+  "description": "Prints the SPICE netlist of a Canvas Project file, read by the Canvas MCP in local mode.",
+  "kind": "tool",
+  "runsIn": "Python 3 and Node 24 command line",
+  "worksWith": { "project-file": "87", "agent-api": "3.0" },
+  "maintainers": ["chenzc24"],
+  "version": "0.1.0",
+  "build": { "runtime": "python", "test": "python -m unittest discover -s tests", "files": ["canvas_netlist.py"] }
+}

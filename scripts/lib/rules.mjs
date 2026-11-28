@@ -32,17 +32,18 @@ const validateManifest = createValidator(
   JSON.parse(await readFile(new URL('../../schema/canvas-plugin.schema.json', import.meta.url), 'utf8')),
 )
 
-// Folders in plugins/ follow every rule. Folders in archive/ hold unlisted,
-// unbuilt plugins waiting for a maintainer: their names keep their ids, and only
-// the rules for files apply to them.
-export function checkFolders({ plugins, archived, strays }) {
+// Folders in plugins/ follow every rule, and so does template/, the hosted
+// plugin to copy. Folders in archive/ hold unlisted, unbuilt plugins waiting for
+// a maintainer: their names keep their ids, and only the rules for files apply.
+export function checkFolders({ plugins, archived, template, strays }) {
+  const checked = template ? [...plugins, template] : plugins
   return [
     ...strays.map(path =>
       problem(path, 'plugin-folder', path.includes('/') ? `${path.split('/')[0]}/ holds only plugin folders` : 'must be a folder'),
     ),
-    ...[...plugins, ...archived].flatMap(fileProblems),
-    ...plugins.flatMap(pluginProblems),
-    ...uniqueIdProblems(plugins, archived),
+    ...[...checked, ...archived].flatMap(fileProblems),
+    ...checked.flatMap(pluginProblems),
+    ...uniqueIdProblems(plugins, template ? [...archived, template] : archived),
   ]
 }
 
@@ -139,18 +140,19 @@ function canvasSourceProblems({ files }) {
   return problems
 }
 
-// An archived folder already holds its id, so only plugins/ manifests are reported.
-function uniqueIdProblems(plugins, archived) {
+// Folders that already hold their id by name (archive/ folders and template/)
+// are never reported; only plugins/ manifests are.
+function uniqueIdProblems(plugins, holders) {
   const claims = [
     ...plugins
       .filter(({ manifest }) => typeof manifest?.id === 'string')
-      .map(({ manifest, manifestPath }) => ({ id: manifest.id, file: manifestPath, archived: false })),
-    ...archived.map(({ name, dir }) => ({ id: name, file: dir, archived: true })),
+      .map(({ manifest, manifestPath }) => ({ id: manifest.id, file: manifestPath, held: false })),
+    ...holders.map(({ name, dir }) => ({ id: name, file: dir, held: true })),
   ]
   const problems = []
   for (const [id, sharing] of Map.groupBy(claims, claim => claim.id)) {
     if (sharing.length < 2) continue
-    for (const claim of sharing.filter(claim => !claim.archived)) {
+    for (const claim of sharing.filter(claim => !claim.held)) {
       const others = sharing.filter(other => other !== claim).map(other => other.file)
       problems.push(
         problem(claim.file, 'unique-id', `id "${id}" is also used by ${others.join(', ')}; ids are first come and unique (RULES.md rule 2)`),

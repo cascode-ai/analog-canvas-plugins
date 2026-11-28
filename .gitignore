@@ -1,2 +1,5 @@
-_site/
+/_site/
+/dist/
+/.canvas/
 node_modules/
+__pycache__/

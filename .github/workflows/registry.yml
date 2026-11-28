@@ -1,6 +1,7 @@
 # Pull requests and merges run the registry command. A merge to main also
-# publishes the index.json that command built to GitHub Pages, in this same run:
-# events caused by GITHUB_TOKEN start no other workflow.
+# releases each hosted plugin whose version it raised and publishes the index
+# to GitHub Pages, in this same run: events caused by GITHUB_TOKEN start no
+# other workflow.
 name: Registry
 
 on:
@@ -16,19 +17,62 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/cache@v6
+        with:
+          path: .canvas
+          key: canvas-${{ hashFiles('canvas.lock.json') }}
+      # Checks the pinned Canvas, then builds template/ and each hosted plugin
+      # changed since the base, each alone in an empty directory.
+      - run: node --run check -- --base "$BASE"
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          GITHUB_TOKEN: ${{ github.token }}
       - run: node --run test
-      - run: node --run check
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist
       - if: github.event_name == 'push'
         uses: actions/upload-pages-artifact@v5
         with:
           path: _site
 
-  publish:
+  # Creates the Releases the check planned from the archives it built. No
+  # plugin code runs in the only job that can write.
+  release:
     if: github.event_name == 'push'
     needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - run: node scripts/registry.mjs --release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  publish:
+    if: github.event_name == 'push'
+    needs: release
     runs-on: ubuntu-latest
     permissions:
       pages: write

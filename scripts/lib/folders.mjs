@@ -9,18 +9,22 @@ export const MAX_FILE_BYTES = 1024 * 1024
 // The schema makes the same choice: a manifest with "source" is a registered entry.
 export const isRegistered = manifest => Object.hasOwn(manifest, 'source')
 
-// Returns { plugins, archived, strays }. A folder is
+// Returns { plugins, archived, template, strays }. A folder is
 //   { name, dir, manifestPath, files: [{ path, size, content? }], specialFiles: [{ path, symbolicLink }] }
-// where content is a Buffer for files within MAX_FILE_BYTES; plugins/ folders
-// also carry manifest, or manifestError: { message, line? }. Strays are the
-// entries of plugins/ and archive/ that are not folders, or either one when it
-// is a file. Paths are relative to root, with forward slashes.
+// where content is a Buffer for files within MAX_FILE_BYTES; the folders of
+// plugins/ and template/ (the hosted plugin to copy, or undefined) also carry
+// manifest, or manifestError: { message, line? }. Strays are the entries of
+// plugins/ and archive/ that are not folders, or any of the three when it is a
+// file. Paths are relative to root, with forward slashes.
 export async function loadFolders(root) {
   const strays = []
   const plugins = await loadArea(root, 'plugins', strays)
   const archived = await loadArea(root, 'archive', strays)
-  for (const folder of plugins) Object.assign(folder, await readManifest(root, folder.manifestPath))
-  return { plugins, archived, strays }
+  const template = await loadTemplate(root, strays)
+  for (const folder of template ? [...plugins, template] : plugins) {
+    Object.assign(folder, await readManifest(root, folder.manifestPath))
+  }
+  return { plugins, archived, template, strays }
 }
 
 export async function readText(path) {
@@ -44,15 +48,29 @@ async function loadArea(root, area, strays) {
   const folders = []
   for (const entry of entries) {
     const dir = `${area}/${entry.name}`
-    if (!entry.isDirectory()) {
-      strays.push(dir)
-      continue
-    }
-    const folder = { name: entry.name, dir, manifestPath: `${dir}/${MANIFEST}`, files: [], specialFiles: [] }
-    await listFiles(root, dir, folder)
-    folders.push(folder)
+    if (entry.isDirectory()) folders.push(await loadFolder(root, dir, entry.name))
+    else strays.push(dir)
   }
   return folders
+}
+
+async function loadTemplate(root, strays) {
+  const found = await stat(join(root, 'template')).catch(error => {
+    if (error.code === 'ENOENT') return undefined
+    throw error
+  })
+  if (found === undefined) return undefined
+  if (!found.isDirectory()) {
+    strays.push('template')
+    return undefined
+  }
+  return loadFolder(root, 'template', 'template')
+}
+
+async function loadFolder(root, dir, name) {
+  const folder = { name, dir, manifestPath: `${dir}/${MANIFEST}`, files: [], specialFiles: [] }
+  await listFiles(root, dir, folder)
+  return folder
 }
 
 // Adds every file below dir to folder.files, and links and other special files

@@ -14,9 +14,13 @@ Each change is one pull request; contributors open it from a fork. [The check](#
 
 Your code, issues and releases stay in your repository, which must be public and have at least one Release. Add `plugins/<id>/canvas-plugin.json` with `source` and `install`; see [the manifest](#the-manifest).
 
-## Make a hosted plugin
+## Copy the template
 
-A hosted plugin keeps its code in its folder here, and its manifest has `version` and `build`; [the check](#the-check) lists what else the folder holds. CI does not yet build, test or release hosted plugins, so a plugin that needs releases now should register its own repository.
+A hosted plugin keeps its code in its folder here. Copy [`template/`](template/) to `plugins/<id>/`, set `id` to `<id>` and `maintainers` to your login, then replace its code, test and sample; [the check](#the-check) lists what the folder must hold.
+
+CI builds each changed hosted plugin alone in an empty directory, with Node 24, Python 3 and the Canvas MCP release that [`canvas.lock.json`](canvas.lock.json) pins: `CANVAS_MCP` names that release's `bin/analog-canvas-mcp.mjs` and `ANALOG_CANVAS_HEADLESS` its headless bundle. Nothing else from this repository or from Canvas is there. `build` runs first and vendors what the plugin needs, such as Python wheels or bundled Node code, so the archive installs on an offline host; then `test` runs.
+
+A merge that raises `version` releases the plugin as the tag `<id>-v<version>`: a Release holding `<id>-<version>.zip` (the `files`, with the manifest, README and LICENSE) and `SHA256SUMS.txt`. A version such as `0.2.0-rc.1` makes a pre-release, which the index never shows as the latest.
 
 ## Adopt a plugin
 
@@ -44,7 +48,7 @@ Open a [plugin request](https://github.com/cascode-ai/analog-canvas-plugins/issu
 
 ## The check
 
-Pull requests run `node --run check`, which names the file and the rule for each problem. Run it locally with Node 24; `node --run build` also regenerates the README table and writes `_site/index.json`, the list each merge publishes.
+Pull requests run `node --run check -- --base <base commit>`, which names the file and the rule for each problem. Locally, `node --run check` runs it with Node 24 and Python 3, downloading the pinned Canvas into `.canvas/`; `node --run build` also regenerates the README table and writes `_site/index.json`, the list each merge publishes.
 
 The check requires that:
 
@@ -53,7 +57,10 @@ The check requires that:
 - a registered folder holds only its manifest;
 - a hosted folder has a `README.md` with "Install" and "Use with Canvas" headings, and a `LICENSE`;
 - no file is over 1 MB and no file is a symbolic link;
-- no file in `plugins/` refers to `@icm/*` or fetches Canvas source: git dependencies on, clones of, raw files from or source archives of the Canvas repository. Release assets are released artifacts and pass.
+- no file in `plugins/` refers to `@icm/*` or fetches Canvas source: git dependencies on, clones of, raw files from or source archives of the Canvas repository. Release assets are released artifacts and pass;
+- a changed `version` is above the version at the base and above every version already released;
+- the pinned Canvas assets match `canvas.lock.json` before any plugin is built;
+- `template/` and each changed hosted plugin build and test in isolation, and their `files` exist after the build.
 
 ## Merging
 

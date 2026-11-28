@@ -18,7 +18,7 @@ Before relying on a listing, read [RULES.md](RULES.md): what may be listed, what
 | [Virtuoso to RNL](https://github.com/rich-netlist/rnl-virtuoso) | `rnl-virtuoso` | eda | Cadence Virtuoso IC6.1.8 | rnl 0.4 | Exports Virtuoso schematics, one cell or a whole library, as RNL 0.4 files that Canvas imports. |
 <!-- plugins:end -->
 
-Each merge publishes the same list as [index.json](https://cascode-ai.github.io/analog-canvas-plugins/index.json).
+Each merge publishes the same list as [index.json](https://cascode-ai.github.io/analog-canvas-plugins/index.json). Hosted plugins are released here as `<id>-v<version>`, each with a `SHA256SUMS.txt` to check the download against.
 
 ## License
 
