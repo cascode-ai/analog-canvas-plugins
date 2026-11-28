@@ -1,0 +1,12 @@
+{
+  "id": "wrong-fields",
+  "name": "Wrong Fields",
+  "kind": "plugin",
+  "runsIn": " Virtuoso",
+  "worksWith": { "spice": "1", "rnl": "0.4" },
+  "maintainers": [],
+  "source": "https://gitlab.com/example/wrong-fields",
+  "install": "https://example.com/download",
+  "version": "1.0.0",
+  "homepage": "https://example.com"
+}

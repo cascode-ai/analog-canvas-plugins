@@ -1,0 +1,33 @@
+name: Report a plugin problem
+description: A hosted plugin that does not work, or a listing that is wrong or unsafe.
+title: "<plugin id>: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A bug in a registered plugin's own code goes to its source repository, linked from the README table. Report it here when the plugin is hosted in this repository, when its listing is wrong, or when it looks malicious.
+  - type: input
+    id: plugin
+    attributes:
+      label: Plugin id
+      placeholder: rnl-virtuoso
+    validations:
+      required: true
+  - type: dropdown
+    id: problem
+    attributes:
+      label: What is the problem?
+      options:
+        - It does not work
+        - Its listing is wrong (description, install, interfaces)
+        - It looks malicious or unsafe
+        - I maintain it and want it removed or archived
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What happened?
+      description: What you did, what you expected and what happened instead. Include the plugin version and the Canvas MCP version if you know them.
+    validations:
+      required: true

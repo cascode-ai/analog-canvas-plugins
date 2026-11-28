@@ -1,0 +1,11 @@
+{
+  "id": "no-readme",
+  "name": "Fixture no-readme",
+  "description": "A hosted fixture plugin.",
+  "kind": "tool",
+  "runsIn": "Linux command line",
+  "worksWith": {},
+  "maintainers": ["octocat"],
+  "version": "0.1.0",
+  "build": { "runtime": "python", "test": "python -m unittest", "files": ["main.py"] }
+}

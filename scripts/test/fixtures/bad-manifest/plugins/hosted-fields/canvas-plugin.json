@@ -1,0 +1,11 @@
+{
+  "id": "hosted-fields",
+  "name": "Hosted Fields",
+  "description": "A hosted manifest with wrong fields.",
+  "kind": "tool",
+  "runsIn": "Linux command line",
+  "worksWith": {},
+  "maintainers": [],
+  "version": "1.0",
+  "build": { "runtime": "go", "test": "go test ./...", "files": ["../shared/lib.go", "main.go"] }
+}

@@ -1,0 +1,4 @@
+contact_links:
+  - name: A change to Canvas itself
+    url: https://github.com/cascode-ai/analog-canvas/issues
+    about: Format readers and writers, MCP tools, editor features and new interfaces belong in the Canvas repository.

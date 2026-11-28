@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Analog Canvas plugin manifest",
+  "description": "canvas-plugin.json in plugins/<id>/. A manifest with \"source\" registers a plugin whose code and Releases stay in that repository; a manifest without it describes a hosted plugin whose code is in the folder.",
+  "type": "object",
+  "if": { "required": ["source"] },
+  "then": { "$ref": "#/$defs/registered" },
+  "else": { "$ref": "#/$defs/hosted" },
+  "$defs": {
+    "registered": {
+      "title": "a registered plugin manifest",
+      "type": "object",
+      "required": ["id", "name", "description", "kind", "runsIn", "worksWith", "maintainers", "source", "install"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "$ref": "#/$defs/name" },
+        "description": { "$ref": "#/$defs/description" },
+        "kind": { "$ref": "#/$defs/kind" },
+        "runsIn": { "$ref": "#/$defs/runsIn" },
+        "worksWith": { "$ref": "#/$defs/worksWith" },
+        "maintainers": { "$ref": "#/$defs/maintainers" },
+        "source": {
+          "description": "The public GitHub repository that keeps the plugin's code and Releases.",
+          "title": "a GitHub repository URL such as https://github.com/owner/repo",
+          "type": "string",
+          "pattern": "^https://github\\.com/[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$"
+        },
+        "install": { "description": "A URL or one install command.", "$ref": "#/$defs/line" }
+      }
+    },
+    "hosted": {
+      "title": "a hosted plugin manifest",
+      "type": "object",
+      "required": ["id", "name", "description", "kind", "runsIn", "worksWith", "maintainers", "version", "build"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "$ref": "#/$defs/name" },
+        "description": { "$ref": "#/$defs/description" },
+        "kind": { "$ref": "#/$defs/kind" },
+        "runsIn": { "$ref": "#/$defs/runsIn" },
+        "worksWith": { "$ref": "#/$defs/worksWith" },
+        "maintainers": { "$ref": "#/$defs/maintainers", "minItems": 1 },
+        "version": {
+          "description": "Semantic version; raising it releases the plugin.",
+          "title": "a semantic version such as 1.2.0 or 0.1.0-rc.1",
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
+        },
+        "build": {
+          "title": "build",
+          "type": "object",
+          "required": ["runtime", "test", "files"],
+          "additionalProperties": false,
+          "properties": {
+            "runtime": { "enum": ["python", "node"] },
+            "build": { "description": "Optional command that builds the plugin.", "$ref": "#/$defs/line" },
+            "test": { "description": "The command that tests the plugin.", "$ref": "#/$defs/line" },
+            "files": {
+              "description": "Files and folders inside the plugin folder to ship.",
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "title": "a relative path inside the plugin folder",
+                "type": "string",
+                "pattern": "^(?![/\\\\])(?!(.*/)?\\.\\.(/|$))[^\\\\:*?\"<>|]+$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "id": {
+      "description": "The folder name; first come, unique.",
+      "title": "lowercase letters and digits, in words joined by single hyphens",
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "line": {
+      "title": "one line of text without surrounding spaces",
+      "type": "string",
+      "maxLength": 300,
+      "pattern": "^\\S(.*\\S)?$"
+    },
+    "name": { "description": "Display name.", "$ref": "#/$defs/line", "maxLength": 60 },
+    "description": { "description": "One sentence on what the plugin does.", "$ref": "#/$defs/line", "maxLength": 200 },
+    "kind": {
+      "description": "eda: runs inside another EDA tool; agent: a Skill or MCP server; tool: a command-line tool or script.",
+      "enum": ["eda", "agent", "tool"]
+    },
+    "runsIn": { "description": "Where it runs, such as \"Cadence Virtuoso IC6.1.8\".", "$ref": "#/$defs/line", "maxLength": 100 },
+    "worksWith": {
+      "description": "Each published Canvas interface the plugin uses, and the version it uses.",
+      "type": "object",
+      "propertyNames": { "title": "a Canvas interface key", "enum": ["project-file", "rnl", "agent-api", "eda-source"] },
+      "additionalProperties": {
+        "title": "a version such as 0.4 or 3.0",
+        "type": "string",
+        "pattern": "^[0-9]+(\\.[0-9]+){0,2}$"
+      }
+    },
+    "maintainers": {
+      "description": "GitHub logins mentioned on issues about the plugin. A registered entry may leave it empty.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "title": "a GitHub login",
+        "type": "string",
+        "pattern": "^[A-Za-z0-9](-?[A-Za-z0-9]){0,38}$"
+      }
+    }
+  }
+}

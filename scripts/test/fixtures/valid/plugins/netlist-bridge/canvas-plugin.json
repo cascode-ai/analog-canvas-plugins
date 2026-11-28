@@ -1,0 +1,11 @@
+{
+  "id": "netlist-bridge",
+  "name": "Netlist Bridge",
+  "description": "Converts <legacy> netlists [for tests].",
+  "kind": "tool",
+  "runsIn": "Linux | Windows command line",
+  "worksWith": { "rnl": "0.4", "project-file": "3" },
+  "maintainers": [],
+  "source": "https://github.com/example/netlist-bridge",
+  "install": "pip install netlist-bridge"
+}

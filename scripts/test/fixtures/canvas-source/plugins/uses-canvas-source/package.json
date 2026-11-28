@@ -1,0 +1,7 @@
+{
+  "name": "uses-canvas-source",
+  "private": true,
+  "dependencies": {
+    "canvas": "github:cascode-ai/analog-canvas#main"
+  }
+}

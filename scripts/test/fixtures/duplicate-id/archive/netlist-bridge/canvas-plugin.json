@@ -1,0 +1,11 @@
+{
+  "id": "netlist-bridge",
+  "name": "Fixture netlist-bridge",
+  "description": "A registered fixture entry.",
+  "kind": "tool",
+  "runsIn": "Linux command line",
+  "worksWith": {},
+  "maintainers": [],
+  "source": "https://github.com/example/netlist-bridge",
+  "install": "https://github.com/example/netlist-bridge/releases/latest"
+}
