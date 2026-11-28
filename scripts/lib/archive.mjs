@@ -10,12 +10,12 @@ const DOS_DATE_1980_01_01 = (1 << 5) | 1
 const UTF8_NAMES = 0x0800
 const DEFLATE = 8
 
-// A zip of [{ name, data }], in the given order.
+// A zip of [{ name, data, executable? }], in the given order.
 export function zip(entries) {
   const records = []
   const directory = []
   let offset = 0
-  for (const { name, data } of entries) {
+  for (const { name, data, executable } of entries) {
     const nameBytes = Buffer.from(name, 'utf8')
     const compressed = deflateRawSync(data, { level: 9 })
     const crc = crc32(data)
@@ -42,7 +42,7 @@ export function zip(entries) {
     central.writeUInt32LE(compressed.length, 20)
     central.writeUInt32LE(data.length, 24)
     central.writeUInt16LE(nameBytes.length, 28)
-    central.writeUInt32LE((0o100644 << 16) >>> 0, 38) // a regular file, rw-r--r--
+    central.writeUInt32LE(((executable ? 0o100755 : 0o100644) << 16) >>> 0, 38) // a regular file and its permissions
     central.writeUInt32LE(offset, 42)
     directory.push(central, nameBytes)
     offset += local.length + nameBytes.length + compressed.length

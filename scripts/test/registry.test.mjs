@@ -5,7 +5,8 @@ import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -539,6 +540,7 @@ test('raising a version releases its zip and SHA256SUMS.txt, with notes that nam
     sha256: await sha256(zipPath),
   })
 
+  await rm(join(root, '_site'), { recursive: true })
   const released = await registry(root, ['--release'])
 
   assert.equal(released.stderr, '')
@@ -554,6 +556,167 @@ test('raising a version releases its zip and SHA256SUMS.txt, with notes that nam
       ['SHA256SUMS.txt', await sha256(join(root, 'dist/sample-skill-0.2.0/SHA256SUMS.txt'))],
     ],
   )
+  // The release step writes the index from GitHub's own list, not from what the build left.
+  assert.deepEqual((await readIndex(root)).plugins[1].latest, {
+    version: '0.2.0',
+    download: download('sample-skill', '0.2.0'),
+    sha256: await sha256(zipPath),
+  })
+})
+
+// Checks and plans the release of sample-skill 0.2.0 from a fresh fixture; returns { root, base, merged }.
+async function planRelease(t) {
+  const root = await copyFixture(t, 'valid')
+  const base = commit(root, 'base')
+  await setVersion(root, 'sample-skill', '0.2.0')
+  const merged = commit(root, 'raise sample-skill to 0.2.0')
+  const checked = await registry(root, ['--check', '--base', base])
+  assert.equal(checked.stderr, '')
+  return { root, base, merged }
+}
+
+test('a release that exists is left as it is, and checking its commit again still passes', async t => {
+  const { root, base } = await planRelease(t)
+  await registry(root, ['--release'])
+
+  const again = await registry(root, ['--release'])
+  const rechecked = await registry(root, ['--check', '--base', base])
+
+  assert.equal(again.stderr, '')
+  assert.match(again.stdout, /^sample-skill-v0\.2\.0 exists already; left as it is\.$/m)
+  assert.equal((await readGitHub(root)).releases.filter(({ tag }) => tag === 'sample-skill-v0.2.0').length, 1)
+  assert.equal(rechecked.stderr, '')
+  assert.deepEqual(JSON.parse(await readFile(join(root, 'dist/release-plan.json'), 'utf8')).releases, [])
+})
+
+test('a zip that no longer matches its SHA256SUMS.txt is not released', async t => {
+  const { root } = await planRelease(t)
+  await writeFile(join(root, 'dist/sample-skill-0.2.0/sample-skill-0.2.0.zip'), 'not the archive that was built')
+
+  const released = await registry(root, ['--release'])
+
+  assert.equal(released.code, 1)
+  assert.match(released.stderr, /^registry: dist\/sample-skill-0\.2\.0\/sample-skill-0\.2\.0\.zip does not match its SHA256SUMS\.txt; nothing was released\n$/)
+  assert.equal((await readGitHub(root)).releases.length, 0)
+})
+
+test('a release that exists without its zip is an error, not a success', async t => {
+  const { root, merged } = await planRelease(t)
+  await writeFile(githubFake(root), JSON.stringify({ releases: [{ tag: 'sample-skill-v0.2.0', target: merged, prerelease: false, assets: [] }] }))
+
+  const released = await registry(root, ['--release'])
+
+  assert.equal(released.code, 1)
+  assert.match(released.stderr, /^registry: sample-skill-v0\.2\.0 exists without sample-skill-0\.2\.0\.zip; delete that Release and run the release again\n$/)
+})
+
+test('a base commit that cannot be read stops the check with one line', async t => {
+  const root = await copyFixture(t, 'valid')
+  commit(root, 'base')
+
+  const result = await registry(root, ['--check', '--base', 'f'.repeat(40)])
+
+  assert.equal(result.code, 1)
+  assert.match(result.stderr, /^registry: could not read the base commit f{40}: .+\n$/)
+})
+
+test('keeps the executable bit of scripts in the isolated copy and in the zip', { skip: process.platform === 'win32' && 'Windows keeps no executable bits' }, async t => {
+  const root = await copyFixture(t, 'valid')
+  const dir = await addHostedPlugin(root, 'runs-script', { 'run.sh': '#!/bin/sh\necho ran\n' }, { test: './run.sh' })
+  await chmod(join(dir, 'run.sh'), 0o755)
+
+  const result = await registry(root)
+
+  assert.equal(result.stderr, '')
+  const zip = join(root, 'dist/runs-script-0.1.0/runs-script-0.1.0.zip')
+  const mode = execFileSync('python', ['-c', 'import sys, zipfile; print(oct(zipfile.ZipFile(sys.argv[1]).getinfo(sys.argv[2]).external_attr >> 16))', zip, 'runs-script/run.sh'], {
+    encoding: 'utf8',
+  })
+  assert.equal(mode.trim(), '0o100755')
+})
+
+// A local stand-in for the parts of GitHub's REST API that the registry uses:
+// listing releases page by page, and creating one as a draft, uploading its
+// assets, then publishing it.
+async function fakeGitHubApi(t, releases) {
+  const releasesPath = '/repos/cascode-ai/analog-canvas-plugins/releases'
+  const state = { releases: releases.map((release, index) => ({ id: index + 1, draft: false, ...release })), requests: [] }
+  const server = createServer(async (request, response) => {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const body = Buffer.concat(chunks)
+    const url = new URL(request.url, 'http://localhost')
+    state.requests.push(`${request.method} ${url.pathname.replace(/\/\d+(\/|$)/, '/{id}$1')}`)
+    const reply = (status, value) => {
+      response.writeHead(status, { 'content-type': 'application/json' })
+      response.end(value === undefined ? '' : JSON.stringify(value))
+    }
+    const id = Number(/\/releases\/(\d+)/.exec(url.pathname)?.[1])
+    const release = state.releases.find(candidate => candidate.id === id)
+    if (request.method === 'GET' && url.pathname === releasesPath) {
+      const [page, perPage] = [Number(url.searchParams.get('page')), Number(url.searchParams.get('per_page'))]
+      return reply(200, state.releases.slice((page - 1) * perPage, page * perPage))
+    }
+    if (request.method === 'POST' && url.pathname === releasesPath) {
+      const input = JSON.parse(body)
+      const created = { id: state.releases.length + 1, ...input, assets: [] }
+      state.releases.push(created)
+      return reply(201, { ...created, upload_url: `http://127.0.0.1:${server.address().port}/uploads${releasesPath}/${created.id}/assets{?name,label}` })
+    }
+    if (request.method === 'POST' && url.pathname.startsWith(`/uploads${releasesPath}/`)) {
+      const asset = { name: url.searchParams.get('name'), size: body.length, digest: `sha256:${createHash('sha256').update(body).digest('hex')}` }
+      release.assets.push(asset)
+      return reply(201, asset)
+    }
+    if (request.method === 'PATCH' && release) return reply(200, Object.assign(release, JSON.parse(body)))
+    reply(404, { message: 'Not Found' })
+  })
+  await new Promise(listening => server.listen(0, '127.0.0.1', listening))
+  t.after(() => server.close())
+  return { url: `http://127.0.0.1:${server.address().port}`, state }
+}
+
+test('through the REST API, reads every page of releases and publishes a release only after its assets upload', async t => {
+  const others = Array.from({ length: 150 }, (_, index) => ({ tag_name: `other-tool-v1.0.${index}`, prerelease: false, assets: [] }))
+  const zipDigest = `sha256:${'c'.repeat(64)}`
+  others.splice(120, 0, { tag_name: 'sample-skill-v0.2.0', target_commitish: 'main', prerelease: false, assets: [{ name: 'sample-skill-0.2.0.zip', digest: zipDigest }] })
+  const api = await fakeGitHubApi(t, others)
+  const root = await copyFixture(t, 'valid')
+  const env = { REGISTRY_GITHUB_FAKE: '', REGISTRY_GITHUB_API: api.url, GITHUB_TOKEN: 'test-token' }
+  const base = commit(root, 'base')
+  await setVersion(root, 'sample-skill', '0.2.0')
+  commit(root, 'raise sample-skill to 0.2.0, released on the second page')
+
+  const reused = await registry(root, ['--check', '--base', base], env)
+
+  assert.match(reused.stderr, /version 0\.2\.0 is not above 0\.2\.0, already released as sample-skill-v0\.2\.0/)
+
+  await setVersion(root, 'sample-skill', '0.3.0')
+  commit(root, 'raise sample-skill to 0.3.0')
+  const checked = await registry(root, ['--check', '--base', base], env)
+  api.state.requests.length = 0
+  const released = await registry(root, ['--release'], env)
+
+  assert.equal(checked.stderr, '')
+  assert.equal(released.stderr, '')
+  const release = api.state.releases.find(({ tag_name }) => tag_name === 'sample-skill-v0.3.0')
+  assert.equal(release.draft, false)
+  assert.equal(release.make_latest, 'false')
+  const zipPath = join(root, 'dist/sample-skill-0.3.0/sample-skill-0.3.0.zip')
+  assert.deepEqual(
+    release.assets.map(({ name, digest }) => [name, digest]),
+    [
+      ['sample-skill-0.3.0.zip', `sha256:${await sha256(zipPath)}`],
+      ['SHA256SUMS.txt', `sha256:${await sha256(join(root, 'dist/sample-skill-0.3.0/SHA256SUMS.txt'))}`],
+    ],
+  )
+  assert.deepEqual(api.state.requests.filter(request => !request.startsWith('GET ')), [
+    'POST /repos/cascode-ai/analog-canvas-plugins/releases',
+    'POST /uploads/repos/cascode-ai/analog-canvas-plugins/releases/{id}/assets',
+    'POST /uploads/repos/cascode-ai/analog-canvas-plugins/releases/{id}/assets',
+    'PATCH /repos/cascode-ai/analog-canvas-plugins/releases/{id}',
+  ])
+  assert.equal((await readIndex(root)).plugins[1].latest.sha256, await sha256(zipPath))
 })
 
 test('lowering a version fails the check', async t => {

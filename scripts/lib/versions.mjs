@@ -1,6 +1,6 @@
 // Versions of hosted plugins: semantic-version order, and the releases tagged
 // <id>-v<version> in this repository.
-import { REPOSITORY } from './github.mjs'
+import { REPOSITORY_URL } from './github.mjs'
 
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/
 
@@ -36,19 +36,20 @@ export function releasesOf(id, releases) {
 
 // Versions only increase. With a base, a hosted plugin whose version changed
 // must be above its base version and above every version already released,
-// and it is planned for release. Without one, a version below a released one
-// is a problem. Returns { problems, planned: [{ id, version, prerelease }] }.
-export function checkVersions(hosted, base, releases) {
+// and it is planned for release; a Release of it at head (the commit being
+// checked) means a rerun, which plans nothing. Without a base, a version below
+// a released one is a problem. Returns { problems, planned: [{ id, version, prerelease }] }.
+export function checkVersions(hosted, base, releases, head) {
   const problems = []
   const planned = []
   for (const { manifest, manifestPath } of hosted) {
     const { id, version } = manifest
     const highest = releasesOf(id, releases)[0]
-    const previous = base?.manifestOf({ manifestPath })?.version
+    const previous = base?.manifestAt(manifestPath)?.version
     const problem = message => problems.push({ file: manifestPath, rule: 'version-increases', message: `${message}; versions only increase` })
     if (base === undefined) {
       if (highest && compareVersions(version, highest.version) < 0) problem(`version ${version} is below ${highest.version}, already released`)
-    } else if (previous === version) {
+    } else if (previous === version || (highest?.version === version && highest.release.target === head)) {
       continue
     } else if (previous !== undefined && compareVersions(version, previous) < 0) {
       problem(`version ${version} is lower than ${previous} at the base`)
@@ -69,7 +70,7 @@ export function latestRelease(id, releases) {
   const name = archiveName(id, latest.version)
   return {
     version: latest.version,
-    download: `https://github.com/${REPOSITORY}/releases/download/${latest.release.tag}/${name}`,
+    download: `${REPOSITORY_URL}/releases/download/${latest.release.tag}/${name}`,
     sha256: latest.release.assets.find(asset => asset.name === name)?.sha256 ?? null,
   }
 }

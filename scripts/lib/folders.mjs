@@ -10,7 +10,7 @@ export const MAX_FILE_BYTES = 1024 * 1024
 export const isRegistered = manifest => Object.hasOwn(manifest, 'source')
 
 // Returns { plugins, archived, template, strays }. A folder is
-//   { name, dir, manifestPath, files: [{ path, size, content? }], specialFiles: [{ path, symbolicLink }] }
+//   { name, dir, manifestPath, files: [{ path, size, content?, executable }], specialFiles: [{ path, symbolicLink }] }
 // where content is a Buffer for files within MAX_FILE_BYTES; the folders of
 // plugins/ and template/ (the hosted plugin to copy, or undefined) also carry
 // manifest, or manifestError: { message, line? }. Strays are the entries of
@@ -81,8 +81,9 @@ async function listFiles(root, dir, folder) {
     if (entry.isDirectory()) {
       await listFiles(root, path, folder)
     } else if (entry.isFile()) {
-      const { size } = await stat(join(root, path))
-      folder.files.push({ path, size, content: size <= MAX_FILE_BYTES ? await readFile(join(root, path)) : undefined })
+      const { size, mode } = await stat(join(root, path))
+      const content = size <= MAX_FILE_BYTES ? await readFile(join(root, path)) : undefined
+      folder.files.push({ path, size, content, executable: (mode & 0o111) !== 0 })
     } else {
       folder.specialFiles.push({ path, symbolicLink: entry.isSymbolicLink() })
     }

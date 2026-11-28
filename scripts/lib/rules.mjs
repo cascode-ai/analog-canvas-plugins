@@ -142,17 +142,17 @@ function canvasSourceProblems({ files }) {
 
 // Folders that already hold their id by name (archive/ folders and template/)
 // are never reported; only plugins/ manifests are.
-function uniqueIdProblems(plugins, holders) {
+function uniqueIdProblems(plugins, reservedFolders) {
   const claims = [
     ...plugins
       .filter(({ manifest }) => typeof manifest?.id === 'string')
-      .map(({ manifest, manifestPath }) => ({ id: manifest.id, file: manifestPath, held: false })),
-    ...holders.map(({ name, dir }) => ({ id: name, file: dir, held: true })),
+      .map(({ manifest, manifestPath }) => ({ id: manifest.id, file: manifestPath, reserved: false })),
+    ...reservedFolders.map(({ name, dir }) => ({ id: name, file: dir, reserved: true })),
   ]
   const problems = []
   for (const [id, sharing] of Map.groupBy(claims, claim => claim.id)) {
     if (sharing.length < 2) continue
-    for (const claim of sharing.filter(claim => !claim.held)) {
+    for (const claim of sharing.filter(claim => !claim.reserved)) {
       const others = sharing.filter(other => other !== claim).map(other => other.file)
       problems.push(
         problem(claim.file, 'unique-id', `id "${id}" is also used by ${others.join(', ')}; ids are first come and unique (RULES.md rule 2)`),

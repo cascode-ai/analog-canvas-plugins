@@ -31,30 +31,30 @@ jobs:
           path: .canvas
           key: canvas-${{ hashFiles('canvas.lock.json') }}
       # Checks the pinned Canvas, then builds template/ and each hosted plugin
-      # changed since the base, each alone in an empty directory.
+      # changed since the base, each alone in an empty directory. No token is
+      # in this job's environment: plugin code runs here.
       - run: node --run check -- --base "$BASE"
         env:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-          GITHUB_TOKEN: ${{ github.token }}
       - run: node --run test
       - if: github.event_name == 'push'
         uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist
-      - if: github.event_name == 'push'
-        uses: actions/upload-pages-artifact@v5
-        with:
-          path: _site
 
-  # Creates the Releases the check planned from the archives it built. No
-  # plugin code runs in the only job that can write.
+  # Creates the Releases the check planned from the archives it built, then
+  # builds the index from main and GitHub's list of releases. No plugin code
+  # runs in the only job that can write; one merge at a time.
   release:
     if: github.event_name == 'push'
     needs: check
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
         with:
@@ -69,6 +69,9 @@ jobs:
       - run: node scripts/registry.mjs --release
         env:
           GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
 
   publish:
     if: github.event_name == 'push'

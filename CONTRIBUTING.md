@@ -18,7 +18,7 @@ Your code, issues and releases stay in your repository, which must be public and
 
 A hosted plugin keeps its code in its folder here. Copy [`template/`](template/) to `plugins/<id>/`, set `id` to `<id>` and `maintainers` to your login, then replace its code, test and sample; [the check](#the-check) lists what the folder must hold.
 
-CI builds each changed hosted plugin alone in an empty directory, with Node 24, Python 3 and the Canvas MCP release that [`canvas.lock.json`](canvas.lock.json) pins: `CANVAS_MCP` names that release's `bin/analog-canvas-mcp.mjs` and `ANALOG_CANVAS_HEADLESS` its headless bundle. Nothing else from this repository or from Canvas is there. `build` runs first and vendors what the plugin needs, such as Python wheels or bundled Node code, so the archive installs on an offline host; then `test` runs.
+CI builds each changed hosted plugin alone in an empty directory, with Node 24, Python 3 and the Canvas MCP release that [`canvas.lock.json`](canvas.lock.json) pins: `CANVAS_MCP` names the `package/bin/analog-canvas-mcp.mjs` of that release's MCP package and `ANALOG_CANVAS_HEADLESS` its headless bundle. Nothing else from this repository or from Canvas is there. `build` runs first and vendors what the plugin needs, such as Python wheels or bundled Node code, so the archive installs on an offline host; then `test` runs.
 
 A merge that raises `version` releases the plugin as the tag `<id>-v<version>`: a Release holding `<id>-<version>.zip` (the `files`, with the manifest, README and LICENSE) and `SHA256SUMS.txt`. A version such as `0.2.0-rc.1` makes a pre-release, which the index never shows as the latest.
 
@@ -57,7 +57,7 @@ The check requires that:
 - a registered folder holds only its manifest;
 - a hosted folder has a `README.md` with "Install" and "Use with Canvas" headings, and a `LICENSE`;
 - no file is over 1 MB and no file is a symbolic link;
-- no file in `plugins/` refers to `@icm/*` or fetches Canvas source: git dependencies on, clones of, raw files from or source archives of the Canvas repository. Release assets are released artifacts and pass;
+- no file in `plugins/` or `template/` refers to `@icm/*` or fetches Canvas source: git dependencies on, clones of, raw files from or source archives of the Canvas repository. Release assets are released artifacts and pass;
 - a changed `version` is above the version at the base and above every version already released;
 - the pinned Canvas assets match `canvas.lock.json` before any plugin is built;
 - `template/` and each changed hosted plugin build and test in isolation, and their `files` exist after the build.

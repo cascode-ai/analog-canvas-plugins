@@ -5,28 +5,27 @@
 // manifests. Each step runs only when every earlier one found no problem.
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { sha256 } from './archive.mjs'
 import { buildInIsolation } from './build.mjs'
 import { LOCK, prepareCanvas } from './canvas.mjs'
 import { isRegistered, loadFolders, readText } from './folders.mjs'
 import { blobId, headCommit, readBase } from './git.mjs'
-import { openGitHub } from './github.mjs'
+import { openGitHub, REPOSITORY } from './github.mjs'
 import { buildIndex, TABLE_END, TABLE_START, withPluginTable } from './outputs.mjs'
+import { releasePlanned } from './release.mjs'
 import { checkFolders } from './rules.mjs'
-import { archiveName, checkVersions, releaseTag } from './versions.mjs'
+import { checkVersions, releaseTag } from './versions.mjs'
 
 export const README = 'README.md'
 export const INDEX_PATH = '_site/index.json'
-export const DIST = 'dist'
-export const RELEASE_PLAN = 'dist/release-plan.json'
 const CANVAS_CACHE = '.canvas'
+const log = message => console.log(message)
 
 // Returns { problems } sorted by file and line. When there are none it also
 // returns what to write: readme (only when it changes), index, archives
 // ([{ id, version, name, data, sha256 }]), plan (with a base:
 // { commit, canvas, releases }), and the listed and archived folder counts.
 // With check, a README table that would change is a problem instead.
-export async function runRegistry(root, { check = false, base: baseRef, github = openGitHub(), log = console.log } = {}) {
+export async function runRegistry(root, { check = false, base: baseRef } = {}) {
   const folders = await loadFolders(root)
   const problems = checkFolders(folders).sort(byFileAndLine)
   if (problems.length > 0) return { problems }
@@ -38,14 +37,16 @@ export async function runRegistry(root, { check = false, base: baseRef, github =
   if (readmeProblem !== undefined) return { problems: [{ file: README, rule: 'readme-table', message: readmeProblem }] }
 
   const base = readBase(root, baseRef)
+  const head = base && headCommit(root)
   const hosted = folders.plugins.filter(folder => !isRegistered(folder.manifest))
-  const releases = hosted.length > 0 ? await github.listReleases() : []
-  const versions = checkVersions(hosted, base, releases)
+  const github = openGitHub()
+  const releases = await listReleases(github, hosted)
+  const versions = checkVersions(hosted, base, releases, head)
   if (versions.problems.length > 0) return { problems: versions.problems }
 
   // A check also builds template/, so the plugin everyone copies keeps working.
   const toBuild = [...(await changedSince(root, base, hosted)), ...(check && folders.template ? [folders.template] : [])]
-  const built = await buildHosted(root, toBuild, log)
+  const built = await buildHosted(root, toBuild)
   if (built.problems.length > 0) return { problems: built.problems }
   const planned = versions.planned.map(release => ({ ...release, archive: built.archives.find(archive => archive.id === release.id) }))
   return {
@@ -53,39 +54,33 @@ export async function runRegistry(root, { check = false, base: baseRef, github =
     readme: updated === readme ? undefined : updated,
     index: buildIndex(manifests, [...releases, ...planned.map(asRelease)]),
     archives: built.archives,
-    plan: base && { commit: headCommit(root), canvas: built.canvasVersion, releases: planned.map(({ archive, ...release }) => release) },
+    plan: base && { commit: head, canvas: built.canvasVersion, releases: planned.map(({ archive, ...release }) => release) },
     listed: folders.plugins.length,
     archived: folders.archived.length,
   }
 }
 
-// Creates the Releases that dist/release-plan.json lists, from the archives
-// next to it; a release that already exists is left as it is. A check without
-// a base plans nothing, so a missing plan releases nothing.
-export async function runRelease(root, { github = openGitHub(), log = console.log } = {}) {
-  const text = await readText(join(root, RELEASE_PLAN))
-  if (text === undefined) return log(`No ${RELEASE_PLAN}; nothing to release.`)
-  const plan = JSON.parse(text)
-  const existing = new Set((await github.listReleases()).map(({ tag }) => tag))
-  for (const { id, version, prerelease } of plan.releases) {
-    const tag = releaseTag(id, version)
-    if (existing.has(tag)) {
-      log(`${tag} exists already; left as it is.`)
-      continue
-    }
-    const dir = join(root, DIST, `${id}-${version}`)
-    const name = archiveName(id, version)
-    const assets = [
-      { name, data: await readFile(join(dir, name)) },
-      { name: 'SHA256SUMS.txt', data: await readFile(join(dir, 'SHA256SUMS.txt')) },
-    ]
-    if (assets[1].data.toString('utf8') !== `${sha256(assets[0].data)}  ${name}\n`) {
-      throw new Error(`${dir}: ${name} does not match its SHA256SUMS.txt; nothing was released for ${tag}`)
-    }
-    const canvas = `Canvas MCP ${plan.canvas} (https://github.com/cascode-ai/analog-canvas/releases/tag/mcp-v${plan.canvas})`
-    const notes = `Built and tested in isolation against ${canvas}.\n\nCheck the download against SHA256SUMS.txt.\n`
-    await github.createRelease({ tag, target: plan.commit, title: `${id} ${version}`, notes, prerelease, assets })
-    log(`Released ${tag}.`)
+// After a merge: creates the Releases the check planned, then builds the index
+// from this checkout's manifests and GitHub's own list of releases, so what is
+// published never depends on files the plugin builds could reach.
+// Returns { problems } or { problems: [], index }.
+export async function runRelease(root) {
+  const github = openGitHub()
+  await releasePlanned(root, github, log)
+  const folders = await loadFolders(root)
+  const problems = checkFolders(folders).sort(byFileAndLine)
+  if (problems.length > 0) return { problems }
+  const hosted = folders.plugins.filter(folder => !isRegistered(folder.manifest))
+  return { problems, index: buildIndex(folders.plugins.map(folder => folder.manifest), await listReleases(github, hosted)) }
+}
+
+// Only hosted plugins have releases, so without one nothing is asked of GitHub.
+async function listReleases(github, hosted) {
+  if (hosted.length === 0) return []
+  try {
+    return await github.listReleases()
+  } catch (error) {
+    throw new Error(`could not list the releases of ${REPOSITORY}: ${error.message}`)
   }
 }
 
@@ -98,7 +93,7 @@ async function changedSince(root, base, hosted) {
 }
 
 // Nothing downloads when no hosted plugin needs building.
-async function buildHosted(root, folders, log) {
+async function buildHosted(root, folders) {
   if (folders.length === 0) return { problems: [], archives: [] }
   const { problems, canvas } = await prepareCanvas(root, join(root, CANVAS_CACHE))
   if (problems.length > 0) return { problems }

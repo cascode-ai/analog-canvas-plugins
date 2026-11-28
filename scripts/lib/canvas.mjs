@@ -8,7 +8,9 @@ import { sha256, untarGz } from './archive.mjs'
 import { readText } from './folders.mjs'
 
 export const LOCK = 'canvas.lock.json'
-const RELEASE_DOWNLOADS = 'https://github.com/cascode-ai/analog-canvas/releases/download'
+const CANVAS_RELEASES = 'https://github.com/cascode-ai/analog-canvas/releases'
+
+export const canvasReleaseUrl = version => `${CANVAS_RELEASES}/tag/mcp-v${version}`
 
 // Returns { problems } or, when every asset checks out,
 // { problems: [], canvas: { version, mcpFiles: [{ path, data }], headless: { name, data } } }.
@@ -16,11 +18,11 @@ export async function prepareCanvas(root, cacheDir) {
   const lock = await readLock(root)
   if (lock.problem) return { problems: [lock.problem] }
   const { version, sha256sums } = lock
-  const where = name => displayPath(root, join(cacheDir, version, name))
-  const fetched = name => fetchAsset(join(cacheDir, version), version, name)
+  const cachePath = name => displayPath(root, join(cacheDir, version, name))
+  const fetchCached = name => fetchAsset(join(cacheDir, version), version, name)
 
-  const sums = await fetched('SHA256SUMS.txt')
-  if (sums.problem) return { problems: [{ file: where('SHA256SUMS.txt'), rule: 'canvas-asset', message: sums.problem }] }
+  const sums = await fetchCached('SHA256SUMS.txt')
+  if (sums.problem) return { problems: [{ file: cachePath('SHA256SUMS.txt'), rule: 'canvas-asset', message: sums.problem }] }
   const sumsDigest = sha256(sums.data)
   if (sumsDigest !== sha256sums) {
     const message = `pins SHA256SUMS.txt of Canvas MCP ${version} at ${sha256sums}, but it has SHA-256 ${sumsDigest}`
@@ -41,15 +43,15 @@ export async function prepareCanvas(root, cacheDir) {
     ['mcp', `analog-canvas-mcp-server-${version}.tgz`],
     ['headless', `analog-canvas-headless-${version}.mjs`],
   ]) {
-    const asset = await fetched(name)
+    const asset = await fetchCached(name)
     const expected = listed.get(name)
     const digest = asset.data && sha256(asset.data)
-    if (asset.problem) problems.push({ file: where(name), rule: 'canvas-asset', message: asset.problem })
+    if (asset.problem) problems.push({ file: cachePath(name), rule: 'canvas-asset', message: asset.problem })
     else if (expected === undefined) {
-      problems.push({ file: where(name), rule: 'canvas-asset', message: `is not listed in SHA256SUMS.txt of Canvas MCP ${version}` })
+      problems.push({ file: cachePath(name), rule: 'canvas-asset', message: `is not listed in SHA256SUMS.txt of Canvas MCP ${version}` })
     } else if (digest !== expected) {
       const message = `has SHA-256 ${digest}, not the ${expected} that SHA256SUMS.txt of Canvas MCP ${version} lists`
-      problems.push({ file: where(name), rule: 'canvas-asset', message })
+      problems.push({ file: cachePath(name), rule: 'canvas-asset', message })
     } else assets[key] = { name, data: asset.data }
   }
   if (problems.length > 0) return { problems }
@@ -79,7 +81,7 @@ async function fetchAsset(dir, version, name) {
   } catch (error) {
     if (error.code !== 'ENOENT') throw error
   }
-  const url = `${RELEASE_DOWNLOADS}/mcp-v${version}/${name}`
+  const url = `${CANVAS_RELEASES}/download/mcp-v${version}/${name}`
   let response
   try {
     response = await fetch(url)

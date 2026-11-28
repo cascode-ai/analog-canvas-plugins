@@ -1,9 +1,9 @@
 // What the registry derives from the listed manifests: the README plugin table
 // and the index that each merge publishes.
 import { isRegistered } from './folders.mjs'
+import { REPOSITORY_URL } from './github.mjs'
 import { latestRelease } from './versions.mjs'
 
-const REPOSITORY = 'https://github.com/cascode-ai/analog-canvas-plugins'
 export const TABLE_START = '<!-- plugins:start -->'
 export const TABLE_END = '<!-- plugins:end -->'
 
@@ -45,7 +45,7 @@ function indexEntry(manifest, releases) {
 }
 
 // Where a user reads about the plugin: its repository, or its folder here.
-const sourceOf = manifest => (isRegistered(manifest) ? manifest.source : `${REPOSITORY}/tree/main/plugins/${manifest.id}`)
+const sourceOf = manifest => (isRegistered(manifest) ? manifest.source : `${REPOSITORY_URL}/tree/main/plugins/${manifest.id}`)
 
 // Manifest text renders as plain text: Markdown and HTML characters are escaped.
 const escapeCell = text => text.replace(/[\\`*_[\]<>|~&]/g, '\\$&')

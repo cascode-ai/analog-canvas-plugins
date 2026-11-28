@@ -12,8 +12,14 @@ export function headCommit(root) {
 // undefined without a base, or for the all-zero commit of a branch's first push.
 export function readBase(root, ref) {
   if (ref === undefined || /^0+$/.test(ref)) return undefined
+  let tree
+  try {
+    tree = git(root, 'ls-tree', '-r', '-z', '--full-tree', ref)
+  } catch (error) {
+    throw new Error(`could not read the base commit ${ref}: ${error.stderr?.trim() || error.message}`)
+  }
   const blobs = new Map(
-    git(root, 'ls-tree', '-r', '-z', '--full-tree', ref)
+    tree
       .split('\0')
       .filter(Boolean)
       .map(entry => {
@@ -28,9 +34,9 @@ export function readBase(root, ref) {
       const before = [...blobs.keys()].filter(path => path.startsWith(`${folder.dir}/`))
       return before.length !== folder.files.length || folder.files.some(({ path, content }) => blobs.get(path) !== blobId(content))
     },
-    // The folder's manifest at the base, or undefined when it had none.
-    manifestOf(folder) {
-      const blob = blobs.get(folder.manifestPath)
+    // The manifest at that path in the base, or undefined when there was none.
+    manifestAt(path) {
+      const blob = blobs.get(path)
       if (blob === undefined) return undefined
       try {
         return JSON.parse(git(root, 'cat-file', 'blob', blob))
@@ -42,5 +48,5 @@ export function readBase(root, ref) {
 }
 
 function git(root, ...args) {
-  return execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  return execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
 }
