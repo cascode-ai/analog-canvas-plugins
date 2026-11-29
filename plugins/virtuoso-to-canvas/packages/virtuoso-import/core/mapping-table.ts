@@ -263,6 +263,7 @@ export function projectMappings(
     inventory = scanDesign(source),
     table = MappingTableSchema.parse(tableInput);
   const mappings = new Map<string, Mapping>();
+  const unmappedInstances = new Set<string>();
   const omittedInstances = new Set<string>(),
     omittedPins = new Map<string, Set<string>>();
   const disabled = new Set(source.instances.filter(i=>i.properties.some(p=>p.name==='nlAction' && p.value==='ignore')).map(i=>i.id));
@@ -285,6 +286,7 @@ export function projectMappings(
     for (const inst of item.instances) {
       if ("omit" in rule || isolatedPorts.has(inst.id) || (options.disabledInstances==='omit' && disabled.has(inst.id))) omittedInstances.add(inst.id);
       else {
+        if (configured == null) unmappedInstances.add(inst.id);
         omittedPins.set(inst.id, new Set(rule.omitPins));
         mappings.set(inst.id, {
           symbol: rule.symbol,
@@ -368,6 +370,7 @@ export function projectMappings(
   return {
     snapshot,
     mappings,
+    unmappedInstances,
     report: {
       simplified:
         omittedInstances.size > 0 ||

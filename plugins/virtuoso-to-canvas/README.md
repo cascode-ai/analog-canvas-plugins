@@ -60,8 +60,9 @@ To build and test from source, install Node.js 24 and Python 3, set
 `CANVAS_MCP` to the pinned Canvas MCP package
 (`analog-canvas-mcp-server-<v>.tgz`) and `ANALOG_CANVAS_HEADLESS` to its
 `analog-canvas-headless-<v>.mjs`, then run `npm ci && npm run build && npm test`.
-The build regenerates `packages/virtuoso-import/engine/canvas-symbols.json`
-from that MCP. This release was built and tested with Canvas MCP 0.17.127.
+The build regenerates the symbol catalog and the captured built-in component
+definitions from that MCP. Source artwork in schema 48 has been verified with
+Canvas MCP 0.17.127 and 0.17.128.
 
 ## Use with Canvas
 
@@ -72,8 +73,9 @@ result and writes it at Canvas's current version.
 **From the Virtuoso window** (host with Node.js 24):
 
 1. Open the schematic and click **Scan devices**. Map any device you want as a
-   Canvas symbol with **Edit mapping...**; unmapped devices become boxes that
-   keep their pins.
+   Canvas symbol with **Edit mapping...**. For an unmapped device the converter
+   uses supported artwork and pin locations from its source master. It uses a
+   box with named pins when the master lacks usable artwork.
 2. Choose **Schematic to Canvas → Export schematic...**, pick a directory and
    file name, and click **Export project**. It writes `NAME.icproj.json` and
    `NAME.report.json`.

@@ -3,6 +3,7 @@
 // a diff of this file in the upgrade pull request.
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
+import {captureComponents} from "./capture-components.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { canvasMcpFromEnvironment, readResource } from "../dist/packages/canvas-local/index.js";
@@ -26,6 +27,7 @@ try {
     symbols.map((symbol) => "    " + JSON.stringify(symbol)).join(",\n") + "\n  ]\n}\n";
   JSON.parse(text);
   await writeFile(output, text);
+  await captureComponents(root, scratch, mcp);
   console.log(`Canvas MCP ${mcp.version}: ${symbols.length} symbols -> ${path.relative(root, output)}`);
 } finally {
   await rm(scratch, { recursive: true, force: true });

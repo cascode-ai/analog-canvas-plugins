@@ -26,6 +26,7 @@ export interface Runtime {
 /** The schema 48 Project file the converter writes. */
 export interface CanvasProject {
   schemaVersion: number;
+  componentDefinitions?: Array<{symbol:{id:string}}>;
   documents: Array<{
     instances: Array<{id: string; symbolId: string; reference?: string}>;
     nets: Array<{id: string; terminals: Array<{instanceId: string; pinName: string}>}>;
@@ -248,7 +249,7 @@ export async function convertDesign(
     throw new BackendError('LEGACY_OPTION_UNSUPPORTED','disabledInstances=omit requires the current mappings.json format');
   const mappings =
     projection?.mappings ?? resolveMappings(inventory, packageInput, catalog);
-  const boxes=createGenericBoxes(snapshot,mappings,scale);
+  const boxes=createGenericBoxes(snapshot,mappings,scale,projection?.unmappedInstances);
   for (const net of snapshot.nets)
     if (busMode==='reject' && typeof net.numBits === "number" && net.numBits > 1)
       throw new BackendError(
@@ -284,7 +285,8 @@ export async function convertDesign(
         ]),
       ),
       ...(spec?.deviceClass ? { deviceClass: spec.deviceClass } : {}),
-      ...(boxes.instances[i.id] ? {externalDefinitionId:boxes.instances[i.id]!.definitionId, masterLabel:boxes.instances[i.id]!.label} : {}),
+      ...(boxes.instances[i.id] ? {externalDefinitionId:boxes.instances[i.id]!.definitionId, masterLabel:boxes.instances[i.id]!.label,
+        sourceArtwork:boxes.instances[i.id]!.sourceArtwork} : {}),
     };
   });
   const dir = await mkdtemp(path.join(os.tmpdir(), "virtuoso-canvas-"));
@@ -360,6 +362,18 @@ export async function convertDesign(
     const readJson = async (name: string) =>
       JSON.parse(await readFile(path.join(dir, name), "utf8"));
     const written: CanvasProject = await readJson("result.icproj.json");
+    const sourceSymbols=Object.keys(boxes.instances).filter(id => boxes.instances[id]!.sourceArtwork);
+    if (sourceSymbols.length) {
+      const builtins: Array<{symbol:{id:string}}> = JSON.parse(await readFile(
+        path.join(options.runtime.root,'packages/virtuoso-import/engine/canvas-components.json'),'utf8'));
+      const available=new Map([...builtins,...boxes.components].map(c => [c.symbol.id,c]));
+      const used=new Set(written.documents.flatMap(d => d.instances.map(i => i.symbolId)));
+      written.componentDefinitions=[...used].sort().map(id => {
+        const component=available.get(id);
+        if (!component) throw new BackendError('CANVAS_SYMBOL_MISSING', `Missing captured definition for ${id}`);
+        return component;
+      });
+    }
     const rawReport = await readJson("result.icproj.report.json");
     let validation: Record<string, unknown> = await readJson("result.validation.json"), svg: string | null = null;
     let check: CanvasCheck | undefined;
@@ -419,7 +433,8 @@ export async function convertDesign(
       isolatedPorts: {mode:isolatedPorts, ids:projection?.report.isolatedPorts ?? []},
       unmappedDevices,
       retainedConnectivityVerified: true,
-      genericBoxes: Object.keys(boxes.instances),
+      genericBoxes: Object.keys(boxes.instances).filter(id => !boxes.instances[id]!.sourceArtwork),
+      sourceSymbols,
       simplification: projection?.report ?? { simplified: false },
     };
     validateConversion(snapshot, written, report, mappings);

@@ -1,4 +1,5 @@
 import {digest, type Snapshot, type Mapping} from '../core/index.js';
+import {boxArtwork, sourceArtwork} from './source-symbol.js';
 
 type Side = 'west'|'east'|'north'|'south';
 export interface ExternalSubcircuitDefinition {
@@ -65,9 +66,11 @@ function artworkSide(shapes: unknown, p: [number,number]) {
     {side:'south',d:Math.abs(p[1]-b[0][1])},{side:'north',d:Math.abs(p[1]-b[1][1])}].sort((a,b)=>a.d-b.d)[0]!.side;
 }
 
-export function createGenericBoxes(snapshot: Snapshot, mappings: Map<string,Mapping>, scale: number) {
+export function createGenericBoxes(snapshot: Snapshot, mappings: Map<string,Mapping>, scale: number, unmappedInstances?: ReadonlySet<string>) {
   const definitions: ExternalSubcircuitDefinition[] = [];
-  const instances: Record<string,{definitionId:string; label:string}> = {};
+  const instances: Record<string,{definitionId:string; label:string; sourceArtwork:boolean}> = {};
+  const symbols:Record<string,BlockSymbol> = {};
+  const components:ReturnType<typeof boxArtwork>[] = [];
   for (const inst of snapshot.instances) {
     const mapping=mappings.get(inst.id)!;
     if (mapping.symbol !== 'generic-box') continue;
@@ -104,11 +107,16 @@ export function createGenericBoxes(snapshot: Snapshot, mappings: Map<string,Mapp
     const width=Math.ceil(Math.max(100,depth('west')+depth('east')+20,topBand+20)/20)*20;
     const sideBand=Math.max(groups.west!.length,groups.east!.length)*40;
     const height=Math.ceil(Math.max(80,2*Math.max(depth('north'),depth('south'))+sideBand+20)/20)*20;
-    definitions.push({id:definitionId,name:(inst.cell.slice(0,80)+'_'+digest([inst.library,inst.id]).slice(0,12)),terminals,
-      formalParameters:[],interfaceStatus:'declared',presentation:{minimumBodySize:{width,height},pinPlacements}});
-    mapping.symbol=externalSubcircuitSymbolId(definitionId);
-    instances[inst.id]={definitionId,label:inst.cell};
+    const definition:ExternalSubcircuitDefinition={id:definitionId,name:(inst.cell.slice(0,80)+'_'+digest([inst.library,inst.id]).slice(0,12)),terminals,
+      formalParameters:[],interfaceStatus:'declared',presentation:{minimumBodySize:{width,height},pinPlacements}};
+    definitions.push(definition);
+    const box=blockSymbol(definition);
+    const artwork=unmappedInstances?.has(inst.id) ? sourceArtwork(master,scale,definition,box) : undefined;
+    const layout=artwork?.layout ?? box;
+    components.push(artwork?.component ?? boxArtwork(definition,box));
+    symbols[layout.id]=layout;
+    mapping.symbol=layout.id;
+    instances[inst.id]={definitionId,label:inst.cell,sourceArtwork:Boolean(artwork)};
   }
-  const symbols=Object.fromEntries(definitions.map(d=>{const symbol=blockSymbol(d);return [symbol.id,symbol];}));
-  return {definitions,instances,symbols};
+  return {definitions,instances,symbols,components};
 }
