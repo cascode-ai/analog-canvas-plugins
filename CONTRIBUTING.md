@@ -10,6 +10,8 @@ Anything that changes Canvas itself, such as a format reader or writer, an MCP t
 
 Each change is one pull request; contributors open it from a fork. [The check](#the-check) runs on every pull request.
 
+See [AGENTS.md](AGENTS.md) for language conventions and repository maintenance skills.
+
 ## Register an existing repository
 
 Your code, issues and releases stay in your repository, which must be public and have at least one Release. Add `plugins/<id>/canvas-plugin.json` with `source` and `install`; see [the manifest](#the-manifest).
