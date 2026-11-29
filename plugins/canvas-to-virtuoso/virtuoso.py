@@ -8,7 +8,7 @@ from pathlib import Path
 
 from common import number, same_number
 
-SOURCE_SCHEMA = "analog-canvas-eda-source-v1"
+SOURCE_SCHEMA = "analog-canvas-eda-source-v2"
 
 
 def bridge_api():
@@ -17,6 +17,37 @@ def bridge_api():
     except ImportError as error:
         raise RuntimeError("Install virtuoso-bridge-lite with schematic.manifest support in this environment") from error
     return manifest
+
+
+def device_key(item):
+    """The process-map device an instance takes: a MOS by polarity, a call by its subcircuit's name."""
+    if item["deviceClass"] == "mos":
+        return item["kind"]
+    if item["deviceClass"] == "subcircuit":
+        return "subcircuit:" + item["sourceSubcircuit"]["name"]
+    return item["deviceClass"]
+
+
+def process_devices(process_map, process):
+    config = process_map["processes"][process]
+    devices = dict(process_map.get("sharedDevices") or {})
+    devices.update(config.get("devices") if isinstance(config.get("devices"), dict) else {
+        key: value for key, value in config.items()
+        if isinstance(value, dict) and "library" in value and "cell" in value})
+    return devices
+
+
+def unmapped_devices(source, process_map, process):
+    """Every instance of the circuit whose process-map device is missing, or None."""
+    devices = process_devices(process_map, process)
+    missing = {}
+    for item in source["instances"]:
+        if device_key(item) not in devices:
+            missing.setdefault(device_key(item), []).append(item["reference"])
+    if missing:
+        return source["cellName"] + ": missing process-map devices " + ", ".join(
+            "%s (%s)" % (key, ", ".join(references)) for key, references in sorted(missing.items()))
+    return None
 
 
 def prepare_manifest(source):
@@ -48,6 +79,10 @@ def prepare_manifest(source):
             for point in contact["endpoints"]:
                 endpoint(point)
         for item in circuit["instances"]:
+            if item["deviceClass"] == "subcircuit":
+                # Bridge looks a master up by device class: each subcircuit is its own device.
+                item["sourceDeviceClass"] = "subcircuit"
+                item["deviceClass"] = device_key(item)
             if item.get("sourceExpandedFrom"):
                 raise ValueError(circuit["cellName"] +
                     ": Bridge cannot yet resolve shared endpoints of expanded inverters")
@@ -67,17 +102,13 @@ def prepare_manifest(source):
 
 
 def plan_circuit(source, process_map, process):
-    """Reject dropped parameters and implicit resizing before any native work."""
-    config = process_map["processes"][process]
-    devices = dict(process_map.get("sharedDevices") or {})
-    devices.update(config.get("devices") if isinstance(config.get("devices"), dict) else {
-        key: value for key, value in config.items()
-        if isinstance(value, dict) and "library" in value and "cell" in value})
+    """Reject unmapped devices, dropped parameters and implicit resizing before any native work."""
+    devices = process_devices(process_map, process)
+    unmapped = unmapped_devices(source, process_map, process)
+    if unmapped:
+        raise ValueError(unmapped)
     for item in source["instances"]:
-        key = item["kind"] if item["deviceClass"] == "mos" else item["deviceClass"]
-        if key not in devices:
-            raise ValueError(item["reference"] + ": missing process-map device " + key)
-        device = devices[key]
+        device = devices[device_key(item)]
         params = {key: value for key, value in item.get("sourceParameters", {}).items()
                   if value not in (None, "")}
         mapping = device.get("parameterMap", {})
