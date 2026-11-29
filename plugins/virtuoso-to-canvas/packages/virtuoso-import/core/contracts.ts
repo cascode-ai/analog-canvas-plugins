@@ -5,6 +5,7 @@ const Parameter = z.strictObject({
   name: z.string().min(1),
   type: z.string().nullable(),
   value: z.json(),
+  units: z.string().optional(),
 });
 const Pin = z.looseObject({
   worldCenter: Point,

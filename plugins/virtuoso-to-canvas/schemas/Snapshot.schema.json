@@ -103,6 +103,9 @@
                 },
                 "value": {
                   "$ref": "#/$defs/__schema0"
+                },
+                "units": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -134,6 +137,9 @@
                 },
                 "value": {
                   "$ref": "#/$defs/__schema0"
+                },
+                "units": {
+                  "type": "string"
                 }
               },
               "required": [

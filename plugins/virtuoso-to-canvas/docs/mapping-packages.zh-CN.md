@@ -1,6 +1,8 @@
 # 映射表指南
 
-新流程只需编辑 `prepare` 生成的 `mappings.json`，再执行 `save-mappings`。不需要 candidateId、approve 或 reviewedBy。
+对陌生器件，先运行 `prepare SNAPSHOT --out DIRECTORY`。在输出的 `devices.json` 中按 `device` 找到库和 cell，逐个查看 `evidence` 中的实例。每项包含 `instanceId`、源 master 和 view、`symbolId`、引脚及连接的 `netId`。仅在 master 中出现的悬空引脚也列出，`netId` 为 `null`。
+
+同名的实例属性和有效 CDF 参数可能有不同取值，分别见 `properties` 和 `effectiveCdfParameters`。其中 `units` 是源库给出的原始单位标识，缺失时单位未知。`simulationInfo` 按仿真器列出端子顺序、元件名和模型名，缺失时状态为 `unavailable`。如果这些证据不足以解释端子或参数，只查用户授权的本地库。核对 `catalog.json` 中转换器支持的目标引脚和参数后，编辑 `mappings.json`。保留未确认的规则为 `null`。
 
 ## 文件格式
 
@@ -23,19 +25,7 @@
 
 ## 当前能转换的标准符号
 
-| symbol           | 目标引脚           | 目标参数            |
-| ---------------- | ------------------ | ------------------- |
-| `nmos`、`pmos`   | `D`、`G`、`S`、`B` | `w`、`l`、`nf`、`m` |
-| `resistor`       | `1`、`2`           | `value`             |
-| `capacitor`      | `1`、`2`           | `value`             |
-| `current-source` | `+`、`-`           | `dc`                |
-| `port`           | `P`                | 无                  |
-| `voltage-source` | `+`、`-`           | `dc`（仅保存参数，不建立仿真绑定） |
-| `pulse-voltage-source` | `+`、`-`      | 无，当前仅符号转换 |
-| `ground` | `0` | 无，Canvas 的 0 号节点 |
-| `voltage-controlled-switch` | `P`、`N`、`CP`、`CN` | 无，当前仅符号转换 |
-
-以 `catalog` 命令或准备结果中的 `catalog.json` 为准。目标引脚和参数来自锁定的 Canvas MCP 生成的符号表（`canvas-symbols.json`）；Canvas 有某个符号不代表转换器已支持。另支持 `{ "symbol": "generic-box" }`，使用原生外部子电路方框，不需要填写引脚映射。
+在 `catalog` 的 `result.symbols` 或准备结果 `catalog.json` 的 `symbols` 中选择 `conversion: "supported"` 的条目，按其 `pins` 和 `mappingParameters` 填写目标名称。例如 `resistor` 的引脚为 `1` 和 `2`，阻值参数为 `value`。目录来自此版本锁定的 Canvas MCP。另支持 `{ "symbol": "generic-box" }`，使用原生外部子电路方框，无需填写引脚映射。
 
 ## 七引脚 MOS 简化示例
 
@@ -66,10 +56,13 @@
 ## 保存、修改与复用
 
 ```bash
+node dist/packages/cli/src/main.js save-mappings /tmp/design.snapshot.json --settings work/design-settings/mappings.json --dry-run
 node dist/packages/cli/src/main.js save-mappings /tmp/design.snapshot.json --settings work/design-settings/mappings.json
 node dist/packages/cli/src/main.js convert /tmp/design.snapshot.json --out work/design-result
 ```
 
-规则保存到本安装目录的 `personal/mappings.json`。已有同名规则变化时，命令给出新旧差异，检查后加 `--replace` 再保存；新增规则自动合并。没有出现在此次编辑文件中的个人规则会保留。`null` 明确选择自动使用源符号或方框。
+`--dry-run` 只读校验，`result.changes` 按器件给出旧规则 `before` 和新规则 `after`。新增条目没有 `before`，已有的空规则显示为 `before: null`。校验报错时按器件键定位，实例不兼容时还会返回 `instanceId`。没有出现在快照中的条目只校验目标目录可验证的字段。
+
+规则默认保存到本安装目录的 `personal/mappings.json`。替换同名规则需核对差异后加 `--replace`，其余已有规则会保留。保存后 `convert` 可直接用快照和映射表离线重放。 `null` 明确选择自动使用源符号或方框。
 
 使用 `--mappings FILE` 可自行选择映射表位置。每个人默认独立维护，不会自动共享或上传。内置表不会被用户设置覆盖，更新程序也不应覆盖个人文件。旧版带 `entries/signature` 的审核包不是这种格式，可继续通过旧 `--package` 使用；新流程请重新 `prepare` 并填写可读映射。

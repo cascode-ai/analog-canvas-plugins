@@ -49,7 +49,11 @@ export function mergeMappingTables(
   });
 }
 
-function checkRule(item: InventoryItem, rule: DeviceRule, catalog: Catalog) {
+function checkRule(
+  item: Pick<InventoryItem, "master" | "pinNames" | "parameterNames" | "instances">,
+  rule: DeviceRule,
+  catalog: Catalog,
+) {
   if ("omit" in rule) return;
   if (rule.symbol === "generic-box") {
     if (Object.keys(rule.pins).length || Object.keys(rule.parameters).length || rule.omitPins.length)
@@ -109,7 +113,9 @@ export function prepareMappings(
   catalog: Catalog,
   personal: unknown = { version: 1, devices: {} },
 ) {
-  const inventory = scanDesign(snapshot),
+  const source = validateSnapshot(snapshot);
+  const instances = new Map(source.instances.map(instance => [instance.id, instance]));
+  const inventory = scanDesign(source),
     table = MappingTableSchema.parse(personal);
   const defaultTable =
     builtinRules &&
@@ -172,6 +178,19 @@ export function prepareMappings(
       return {
         device: key,
         instances: item.instances.map((i) => i.id),
+        evidence: item.instances.map(({ id, pinNames }) => {
+          const instance = instances.get(id)!;
+          const connections = new Map(instance.terminals.map(pin => [pin.name, pin.netId]));
+          return {
+            instanceId: id,
+            master: { library: instance.library, cell: instance.cell, view: instance.view },
+            symbolId: instance.symbolId,
+            pins: (pinNames ?? []).map(name => ({ name, netId: connections.get(name) ?? null })),
+            properties: instance.properties,
+            effectiveCdfParameters: instance.effectiveCdfParameters,
+            simulationInfo: instance.simulationInfo ?? { status: "unavailable", simulators: [] },
+          };
+        }),
         pins: item.pinNames,
         parameters: item.parameterNames,
         models: item.modelNames,
@@ -215,35 +234,36 @@ export function saveMappings(
 ) {
   const table = MappingTableSchema.parse(edits),
     inventory = scanDesign(snapshot);
-  for (const item of inventory.items) {
-    const rule = table.devices[deviceKey(item.master)];
-    if (rule) checkRule(item, rule, catalog);
-  }
-  // Validate unused entries too, so a misspelled target cannot enter a reusable table.
+  const devices = new Map(inventory.items.map(item => [deviceKey(item.master), item]));
   for (const [key, rule] of Object.entries(table.devices)) {
     if (!rule || "omit" in rule) continue;
-    if (rule.symbol !== 'generic-box' && !catalog.some((s) => s.id === rule.symbol))
-      throw new BackendError("UNSUPPORTED_SYMBOL", `${key}: ${rule.symbol}`);
     const [library, cell] = key.split("/");
-    checkRule(
-      {
-        master: { library: library!, cell: cell!, view: "" },
-        pinNames: [...Object.keys(rule.pins), ...rule.omitPins],
-        parameterNames: Object.keys(rule.parameters),
-        instances: [],
-      } as unknown as InventoryItem,
-      rule,
-      catalog,
-    );
+    // An unused entry can still be checked against the target catalog.
+    const item = devices.get(key) ?? {
+      master: { library: library!, cell: cell!, view: "" },
+      pinNames: [...Object.keys(rule.pins), ...rule.omitPins],
+      parameterNames: Object.keys(rule.parameters),
+      instances: [],
+    };
+    try {
+      checkRule(item, rule, catalog);
+    } catch (error) {
+      if (!(error instanceof BackendError)) throw error;
+      const details = error.details && typeof error.details === "object" ? error.details : {};
+      throw new BackendError(error.code, error.message, { ...details, device: key });
+    }
   }
-  const merged = mergeMappingTables(existing, table);
+  const previous = MappingTableSchema.parse(existing);
+  const changes = Object.entries(table.devices).flatMap(([device, after]) => {
+    const hasRule = Object.hasOwn(previous.devices, device);
+    const before = previous.devices[device];
+    if (hasRule && stable(before) === stable(after)) return [];
+    return [{ device, ...(hasRule ? { before } : {}), after }];
+  });
   return {
-    table: merged,
-    changed: Object.keys(table.devices).filter(
-      (key) =>
-        stable(MappingTableSchema.parse(existing).devices[key]) !==
-        stable(table.devices[key]),
-    ),
+    table: mergeMappingTables(previous, table),
+    changes,
+    changed: changes.map(change => change.device),
     unresolved: [],
   };
 }

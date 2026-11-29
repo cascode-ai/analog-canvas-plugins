@@ -159,6 +159,9 @@
                           },
                           "value": {
                             "$ref": "#/$defs/__schema0"
+                          },
+                          "units": {
+                            "type": "string"
                           }
                         },
                         "required": [

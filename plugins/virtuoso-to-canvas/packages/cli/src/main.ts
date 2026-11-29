@@ -112,20 +112,12 @@ async function persistMappings(
   try {
     const previous = MappingTableSchema.parse(await readPersonal(dest));
     const result = saveMappings(snapshot, edits, catalog, previous);
-    const conflicts = result.changed.filter((k) =>
-      Object.hasOwn(previous.devices, k),
-    );
+    const conflicts = result.changes.filter(change => Object.hasOwn(change, "before"));
     if (conflicts.length && !replace)
       throw new BackendError(
         "MAPPING_CONFLICT",
         "Existing rules differ; inspect changes and use --replace to update them",
-        {
-          changes: conflicts.map((device) => ({
-            device,
-            before: previous.devices[device],
-            after: result.table.devices[device],
-          })),
-        },
+        { changes: conflicts },
       );
     temp = await mkdtemp(path.join(path.dirname(dest), ".mapping-stage-"));
     await writeFile(path.join(temp, "mappings.json"), encode(result.table), {
@@ -231,7 +223,7 @@ async function publishIntoDirectory(destination: string, projectFile: string, fi
 }
 const help = `Offline Virtuoso to Analog Canvas converter (no Bridge or LLM)
   prepare SNAPSHOT --out NEW_DIRECTORY [--mappings FILE]
-  save-mappings SNAPSHOT --settings FILE [--mappings FILE] [--replace]
+  save-mappings SNAPSHOT --settings FILE [--mappings FILE] [--dry-run] [--replace]
   convert SNAPSHOT --out DIRECTORY [--project-file NAME.icproj.json] [--flat] [--replace] [--config FILE] [--mappings FILE] [--scale NUMBER] [--bus-mode reject|bundled] [--disabled-instances keep|omit] [--isolated-ports keep|omit] [--unmapped-devices generic-box|error] [--canvas-mcp PATH]
   check PROJECT.icproj.json --out NEW_DIRECTORY [--report REPORT.json] [--canvas-mcp PATH]
   config [FILE]
@@ -257,7 +249,7 @@ VC_ROOT can select a complete installation; VC_PYTHON selects the offline compat
 `;
 const allowed: Record<string, string[]> = {
   prepare: ["out", "mappings"],
-  "save-mappings": ["settings", "mappings", "replace"],
+  "save-mappings": ["settings", "mappings", "replace", "dry-run"],
   scan: ["out"],
   recommend: ["out", "personal"],
   confirm: ["out", "personal", "decisions", "name"],
@@ -311,7 +303,7 @@ async function main() {
         "ARGUMENT_ERROR",
         "Unknown or repeated option " + arg,
       );
-    if (["allow-label-overlap", "allow-symbol-overlap", "replace", "debug", "preview", "flat"].includes(key)) flags[key] = true;
+    if (["allow-label-overlap", "allow-symbol-overlap", "replace", "debug", "preview", "flat", "dry-run"].includes(key)) flags[key] = true;
     else {
       const value = args[++i];
       if (!value || value.startsWith("--"))
@@ -395,19 +387,17 @@ async function main() {
         ? flags.mappings
         : path.join(runtime.root, "personal/mappings.json");
     if (command === "save-mappings") {
-      const result = await persistMappings(
-        mappingPath,
-        data,
-        await json(required("settings")),
-        catalog,
-        flags.replace === true,
-      );
+      const edits = await json(required("settings"));
+      const dryRun = flags["dry-run"] === true;
+      const result = dryRun
+        ? saveMappings(data, edits, catalog, await readPersonal(mappingPath))
+        : await persistMappings(mappingPath, data, edits, catalog, flags.replace === true);
       process.stdout.write(
         encode({
           ok: true,
           status: "success",
-          output: path.resolve(mappingPath),
-          result: { changed: result.changed, unresolved: result.unresolved },
+          ...(dryRun ? { dryRun: true } : { output: path.resolve(mappingPath) }),
+          result: { changed: result.changed, changes: result.changes, unresolved: result.unresolved },
         }),
       );
       return;

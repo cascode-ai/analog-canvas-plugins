@@ -120,8 +120,11 @@ procedure(VCExportSchematic(path @optional selectedCellView)
       cdf=cdfGetInstCDF(inst)
       when(cdf
         foreach(p cdf~>parameters
-          params=cons(VCObject(list(list("name" p~>name) list("type" p~>type)
-            list("value" VCValue(p~>value)))) params)))
+          let((fields units)
+            fields=list(list("name" p~>name) list("type" p~>type) list("value" VCValue(p~>value)))
+            units=car(errset(p~>units nil))
+            when(stringp(units) && units!="" fields=cons(list("units" units) fields))
+            params=cons(VCObject(fields) params))))
       instances=cons(VCObject(list(
         list("id" inst~>name) list("name" inst~>name)
         list("library" inst~>libName) list("cell" inst~>cellName) list("view" inst~>viewName)

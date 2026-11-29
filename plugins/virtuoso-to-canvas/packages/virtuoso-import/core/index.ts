@@ -232,7 +232,7 @@ export function scanDesign(
 }
 
 export function validateMapping(
-  item: InventoryItem,
+  item: Pick<InventoryItem, "master" | "pinNames" | "parameterNames">,
   input: unknown,
   catalog: Catalog,
 ): Mapping {
