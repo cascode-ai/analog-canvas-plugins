@@ -5,7 +5,7 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
-import { fixture } from "./fixture.mjs";
+import { DESIGN_VARIABLE_WARNINGS, ercFindings, fixture } from "./fixture.mjs";
 import { canvas } from "./canvas.mjs";
 import * as core from "../dist/packages/virtuoso-import/core/index.js";
 import {
@@ -307,7 +307,7 @@ test("approved mapping converts offline; source parameters/connectivity survive 
   const result = await convertDesign(fixture(), pkg, { runtime, canvas });
   assert.equal(result.report.sourceConnectivityVerified, true);
   assert.equal(result.validation.counts.errors, 0);
-  assert.deepEqual(result.validation.erc, []);
+  assert.deepEqual(ercFindings(result.validation.erc), DESIGN_VARIABLE_WARNINGS);
   assert.deepEqual(result.validation.visual, []);
   const instance = result.project.documents[0].instances.find(
     (i) => i.reference === "R1",

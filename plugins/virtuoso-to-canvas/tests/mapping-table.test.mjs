@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fixture } from "./fixture.mjs";
+import { DESIGN_VARIABLE_WARNINGS, ercFindings, fixture } from "./fixture.mjs";
 import { canvas } from "./canvas.mjs";
 import {
   prepareMappings,
@@ -153,7 +153,7 @@ test("explicit pin omission keeps shared nets and original snapshot", async () =
   assert.equal(result.report.sourceConnectivityVerified, false);
   assert.equal(result.report.retainedConnectivityVerified, true);
   assert.equal(result.report.simplification.simplified, true);
-  assert.deepEqual(result.validation.erc, []);
+  assert.deepEqual(ercFindings(result.validation.erc), DESIGN_VARIABLE_WARNINGS);
 });
 test("explicit device omission projects net membership without removing peers", () => {
   const s = fixture();
@@ -176,7 +176,7 @@ test("explicit device omission projects net membership without removing peers", 
 test("plain table converts without confirmation package", async () => {
   const r = await convertDesign(fixture(), table, { runtime, canvas });
   assert.equal(r.report.sourceConnectivityVerified, true);
-  assert.deepEqual(r.validation.erc, []);
+  assert.deepEqual(ercFindings(r.validation.erc), DESIGN_VARIABLE_WARNINGS);
 });
 test("seven-pin MOS projects to four pins only with explicit omissions", () => {
   const s = fixture();
