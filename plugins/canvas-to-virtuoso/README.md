@@ -1,0 +1,50 @@
+# Canvas to Virtuoso
+
+Import a Canvas Cell into an editable Cadence Virtuoso schematic using your target PDK's
+device, pin and parameter map. Offline preparation creates a Bridge manifest and checks
+the geometry plan. Native import uses the Bridge session and reads each installed Cell back.
+
+## Install
+
+On a connected machine, download the plugin ZIP and its `SHA256SUMS.txt` from the same
+release, run `sha256sum -c SHA256SUMS.txt`, and transfer the verified ZIP to the Linux host.
+The bundle includes the pinned Bridge and dependency wheels for x86-64 Linux
+(manylinux2014-compatible, CPython 3.9 through 3.13). Using Python with venv and pip:
+
+```sh
+python3 -m zipfile -e canvas-to-virtuoso-0.1.0-rc.1.zip .
+cd canvas-to-virtuoso
+python3 -m venv .venv
+.venv/bin/python -m pip install --no-index --find-links wheelhouse virtuoso-bridge==1.0.0
+```
+
+For native import, configure your Bridge connection and create the intended writable
+output library with its technology attached. Supply a process map with the actual
+masters, pin offsets and parameter names for that PDK.
+
+## Use with Canvas
+
+The input is a Canvas `analog-canvas-eda-source-v1` JSON file. The existing Canvas
+EDA exporter's `source.json` has this format. Editor and local MCP export of a selected
+Cell are tracked in [Canvas #2710](https://github.com/cascode-ai/analog-canvas/issues/2710).
+
+```sh
+.venv/bin/python prepare.py --input source.json --process-map process-map.json --process my_pdk --output bundle
+.venv/bin/python import_one.py --input bundle/schematic.json --cell ota --process-map process-map.json --process my_pdk --env /secure/bridge.env --profile lab_a --output import-results
+```
+
+Preparation writes `schematic.json` and `preflight.json` in a new directory after
+all Cells pass planning. The adapter reports unsupported internal supply markers,
+expanded inverters and unmapped parameters before opening Virtuoso. Native ports
+use `inout` and keep the original direction as metadata.
+
+Use `import_batch.py` in place of `import_one.py` and omit `--cell` for all Cells,
+or repeat it for a subset. The batch preflights every selected Cell, checks the live
+master pin offsets, then imports and verifies one Cell at a time with overwrite disabled.
+It stops on the first failure. Inspect `import-journal.jsonl`, `import-result.json`
+and the target library before a retry. Each attempt requires a fresh results directory.
+
+The adapter and workflow derive from Analog Canvas, © 2026 Zengchun Chen and Zhishuai
+Zhang, and are licensed under [AGPL-3.0-only](LICENSE). The bundled
+[Virtuoso Bridge revision](https://github.com/Arcadia-1/virtuoso-bridge-lite/tree/378f0b640451d82bf6bccf8ece687aa27b1dcafe)
+retains its MIT license in the wheel.
