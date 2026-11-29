@@ -424,6 +424,10 @@ def convert(data, config, presentation=None):
     segments = defaultdict(list)
     source_segments = defaultdict(list)
     source_nodes = defaultdict(set)
+    labels_by_net = defaultdict(list)
+    junction_dots = defaultdict(list)
+    consumed_shapes = set()
+    net_names = {net["id"]: net["name"] for net in data["nets"]}
     for inst in data["instances"]:
         for terminal in inst["terminals"]:
             if terminal["netId"]:
@@ -444,11 +448,19 @@ def convert(data, config, presentation=None):
                 if a == b:
                     continue
                 source_segments[shape["netId"]].append((a, b))
+                consumed_shapes.add(shape["id"])
         elif shape["type"] == "ellipse" and shape["layer"] == "wire" and shape["netId"]:
             a, b = shape["bbox"]
-            source_nodes[shape["netId"]].add(((a[0]+b[0])/2, (a[1]+b[1])/2))
-        elif shape["type"] not in ("ellipse", "label", "textDisplay"):
-            report["unconvertedShapes"].append(shape["id"])
+            center = ((a[0]+b[0])/2, (a[1]+b[1])/2)
+            source_nodes[shape["netId"]].add(center)
+            junction_dots[shape["netId"]].append((shape["id"], transform(center)))
+        elif shape["type"] == "label" and shape["netId"] and shape.get("text") in (None, net_names[shape["netId"]]):
+            # Canvas net labels display the net's name. A free note or other
+            # literal cannot be represented by binding it to that same net.
+            position = shape.get("position")
+            if (isinstance(position, list) and len(position) == 2 and
+                    all(isinstance(v, (int, float)) and math.isfinite(v) for v in position)):
+                labels_by_net[shape["netId"]].append(shape)
     report["sdbTemplates"] = []
     for inst in data["instances"]:
         rule = rules[inst["id"]]
@@ -513,9 +525,7 @@ def convert(data, config, presentation=None):
     labeled_segments = defaultdict(set)
     wire_shapes = {shape["id"]: shape for shape in data["shapes"]
                    if shape["layer"] == "wire" and shape["type"] in ("line", "path")}
-    for shape in data["shapes"]:
-        if shape["type"] != "label" or not shape["netId"] or not shape.get("position"):
-            continue
+    for shape in (label for labels in labels_by_net.values() for label in labels):
         attached = wire_shapes.get(shape.get("attachedWireId"))
         points = [tuple(p) for p in attached["points"]] if attached else []
         edges = list(zip(points, points[1:])) if attached else source_segments[shape["netId"]]
@@ -531,10 +541,7 @@ def convert(data, config, presentation=None):
         document["nets"].append({"id": nid, "terminals": terms})
         segs = segments[name]
         nodes = set(endpoints[name]) | hidden_bulk[name] | {p for seg in segs for p in seg}
-        for shape in data["shapes"]:
-            if shape["type"] == "ellipse" and shape["layer"] == "wire" and shape["netId"] == name:
-                a, b = shape["bbox"]
-                nodes.add(transform(((a[0]+b[0])/2, (a[1]+b[1])/2)))
+        nodes.update(center for _, center in junction_dots[name])
         graph = defaultdict(set)
         for a, b in segs:
             split = sorted(p for p in nodes if on_segment(p, a, b))
@@ -566,6 +573,7 @@ def convert(data, config, presentation=None):
                 p = q
         report["hiddenBulkSegments"].extend({"netId": name, "from": xy(a), "to": xy(b)} for a,b in removed)
         nodes = {p for p in nodes if graph[p] or endpoints[name].get(p)}
+        consumed_shapes.update(dot_id for dot_id, center in junction_dots[name] if center in nodes)
         # A pruned B attachment is not a newly authored open signal end.
         removed_nodes = {p for edge in removed for p in edge}
         free_ends = {p for p in nodes if len(graph[p]) == 1 and not endpoints[name].get(p)
@@ -694,7 +702,10 @@ def convert(data, config, presentation=None):
                     route({"kind": "terminal", "instanceId": i, "pinName": pin}, node_refs[p],
                           [endpoint_positions[(i, pin)], p], [i, pin])
         # A formal cell pin already displays the net name; labels remain for nets without one.
-        labels = [s for s in data["shapes"] if s["type"] == "label" and s["netId"] == name]
+        labels = labels_by_net[name]
+        # The following branches either draw the net name or explicitly account
+        # for its replacement by a formal pin or by the hidden-bulk policy.
+        consumed_shapes.update(label["id"] for label in labels)
         has_pin_name = any(t["netId"] == nid for t in document["netlist"]["terminals"])
         if has_pin_name:
             for shape in labels:
@@ -730,6 +741,7 @@ def convert(data, config, presentation=None):
         if not retained_labels and not any(t["netId"] == name for t in data["terminals"]):
             document["connectivityEvidence"].append({"id": uid("hint", nid), "kind": "net-name-hint",
                 "netId": nid, "sourceName": net["name"], "origin": "legacy-explicit-net-property"})
+    report["unconvertedShapes"] = [s["id"] for s in data["shapes"] if s["id"] not in consumed_shapes]
     # Compare complete electrical membership, including formal ports.
     for source_net, target_net in zip(data["nets"], document["nets"]):
         expected = {pin_map[(t["instanceId"], t["pinName"])] for t in source_net["terminals"]}
