@@ -6,7 +6,9 @@
 //   --report  runs no plugin code. From dist/weekly.json and GitHub it keeps
 //             one issue per failing plugin, opens or updates the one upgrade
 //             pull request and starts its check, compares Canvas's index copy,
-//             and builds the index with each plugin's status.
+//             and builds the index with each plugin's status. Where GitHub does
+//             not let it open the pull request, one tracking issue links to
+//             opening it by hand.
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -14,7 +16,7 @@ import { buildEach } from './build.mjs'
 import { canvasReleaseUrl, LOCK, lockFor, lockText, newestAbove, prepareCanvas, readInterfaces, readLock } from './canvas.mjs'
 import { isRegistered, loadFolders, readText } from './folders.mjs'
 import { headCommit } from './git.mjs'
-import { CANVAS_INDEX_COPY, CANVAS_REPOSITORY, openGitHub, REPOSITORY_URL } from './github.mjs'
+import { CANVAS_INDEX_COPY, CANVAS_REPOSITORY, openGitHub, PullsNotAllowed, REPOSITORY_URL } from './github.mjs'
 import { compareInterfaces } from './interfaces.mjs'
 import { healthIssues, healthMarker, needsMaintainer, needsMaintainerFrom, statusesOf, UNRESOLVED_DAYS } from './issues.mjs'
 import { buildIndex } from './outputs.mjs'
@@ -28,6 +30,7 @@ const CHECK_WORKFLOW = 'registry.yml'
 const CHECK = 'check'
 // Core maintainers watch every issue here; they are named, never mentioned.
 const CORE_MAINTAINERS = ['chenzc24', 'Arcadia-1']
+const TRACKING_MARKER = '<!-- canvas-upgrade -->'
 const log = message => console.log(message)
 
 // Returns { problems } or { problems: [], weekly: { canvas: lock, results: [{ id, passed, message? }] } }.
@@ -61,8 +64,9 @@ export async function runWeekly(root) {
   }
 }
 
-// Returns { problems } or { problems: [], index, report }, where report is the
-// Markdown summary of the run.
+// Returns { problems } or { problems: [], index, report, warnings }, where
+// report is the Markdown summary of the run and warnings ([{ title, message }])
+// what needs a core maintainer.
 export async function runReport(root, now = new Date()) {
   const folders = await loadFolders(root)
   const problems = checkFolders(folders).sort(byFileAndLine)
@@ -100,8 +104,9 @@ export async function runReport(root, now = new Date()) {
     findings.push({ manifest, problems: found, result })
   }
 
+  const issues = await listIssues(github)
   const report = [`# Weekly check, ${day(now)}`, '']
-  const open = await keepIssues(github, findings, now, report)
+  const open = await keepIssues(github, issues, findings, now, report)
   const marked = needsMaintainer(open, now)
   const index = buildIndex(
     folders.plugins.map(folder => folder.manifest),
@@ -114,23 +119,40 @@ export async function runReport(root, now = new Date()) {
       ? `- \`worksWith\`: not checked; Canvas MCP ${lock.version} publishes no interfaces.json.`
       : `- \`worksWith\`: checked against the interfaces.json of Canvas MCP ${lock.version}.`,
   )
-  if (upgrade === undefined) report.push(`- Canvas MCP ${lock.version} is the newest release; no upgrade to propose.`)
-  else {
-    const head = headCommit(root)
-    const pull = await proposeUpgrade(github, { lock, upgrade: upgrade.lock, findings, marked, interfaces: proposed.interfaces, head, now })
-    report.push(
-      `- Upgrade pull request #${pull.number} ${pull.action}: Canvas MCP ${lock.version} → ${upgrade.lock.version}; ` +
-        (pull.started ? `started \`${CHECK}\` on ${UPGRADE_BRANCH}.` : `\`${CHECK}\` has already run on its head.`),
-    )
+  const warnings = []
+  const tracking = issues.find(({ body }) => body?.startsWith(TRACKING_MARKER))
+  if (upgrade === undefined) {
+    report.push(`- Canvas MCP ${lock.version} is the newest release; no upgrade to propose.`)
+    if (tracking !== undefined) {
+      await github.closeIssue(tracking.number, `Canvas MCP ${lock.version} is pinned; there is no pull request left to open.`)
+      report.push(`- Closed tracking issue #${tracking.number}: Canvas MCP ${lock.version} is pinned.`)
+    }
+  } else {
+    const context = { lock, upgrade: upgrade.lock, findings, marked, interfaces: proposed.interfaces, head: headCommit(root), now }
+    const pull = await proposeUpgrade(github, context)
+    const change = `Canvas MCP ${lock.version} → ${upgrade.lock.version}`
+    const checked = pull.started ? `started \`${CHECK}\` on ${UPGRADE_BRANCH}.` : `\`${CHECK}\` has already run on its head.`
+    if (pull.refused) {
+      const kept = await keepTracking(github, tracking, context)
+      report.push(`- GitHub Actions may not open pull requests here, so tracking issue #${kept.number} ${kept.action} with the link to open one: ${change}; ${checked}`)
+      warnings.push({ title: 'Upgrade pull request', message: `GitHub Actions may not open pull requests here; open it from tracking issue #${kept.number}` })
+    } else {
+      report.push(`- Upgrade pull request #${pull.number} ${pull.action}: ${change}; ${checked}`)
+      if (tracking !== undefined) {
+        await github.closeIssue(tracking.number, `Pull request #${pull.number} pins Canvas MCP ${upgrade.lock.version}.`)
+        report.push(`- Closed tracking issue #${tracking.number}: pull request #${pull.number} is open.`)
+      }
+    }
   }
   const copy = await compareCopy(github, index)
   report.push(`- Canvas's index copy: ${describeCopy(copy)}`)
+  if (copy.state === 'older') warnings.push({ title: "Canvas's index copy", message: 'is older than the current index' })
   report.push(
     marked.size === 0
       ? '- Every listed plugin is active.'
       : `- Needs a maintainer, and no longer blocks an upgrade: ${[...marked].map(([id, issue]) => `\`${id}\` (#${issue.number})`).join(', ')}.`,
   )
-  return { problems, index, report: `${report.join('\n')}\n`, staleCopy: copy.state === 'older' }
+  return { problems, index, report: `${report.join('\n')}\n`, warnings }
 }
 
 export async function writeWeekly(root, weekly) {
@@ -166,8 +188,8 @@ async function repositoryProblems(github, source) {
 // One open issue per failing plugin: opened on the first failing run, its body
 // kept current, and closed by the first run that finds no problem or no longer
 // lists the plugin. Returns the open health issues afterwards, by plugin id.
-async function keepIssues(github, findings, now, report) {
-  const open = healthIssues(await listIssues(github))
+async function keepIssues(github, issues, findings, now, report) {
+  const open = healthIssues(issues)
   const listed = new Set(findings.map(({ manifest }) => manifest.id))
   const lines = []
   for (const { manifest, problems } of findings) {
@@ -231,28 +253,77 @@ function issueBody(manifest, problems, createdAt, now) {
 
 // Opens or updates the one pull request that pins the newer release, then
 // starts the required check on its branch: GITHUB_TOKEN's own pushes and pull
-// requests start no workflow, but its workflow_dispatch does.
-async function proposeUpgrade(github, { lock, upgrade, findings, marked, interfaces, head, now }) {
+// requests start no workflow, but its workflow_dispatch does. Returns
+// { number, action, started }, or { refused: true, started } when GitHub does
+// not let the workflow open it; the branch is ready either way.
+async function proposeUpgrade(github, context) {
+  const { upgrade, head } = context
   const branchHead = await github.updateBranch(UPGRADE_BRANCH, head, LOCK, lockText(upgrade), `Pin Canvas MCP ${upgrade.version}`)
   const title = `Pin Canvas MCP ${upgrade.version}`
-  const body = upgradeBody({ lock, upgrade, findings, marked, interfaces, head, now })
+  const body = upgradeBody(context)
   const pull = await github.openPull(UPGRADE_BRANCH)
-  let number
-  let action
+  let proposed
   if (pull === undefined) {
-    ;({ number } = await github.createPull({ title, body, head: UPGRADE_BRANCH, base: 'main' }))
-    action = 'opened'
+    try {
+      proposed = { number: (await github.createPull({ title, body, head: UPGRADE_BRANCH, base: 'main' })).number, action: 'opened' }
+    } catch (error) {
+      if (!(error instanceof PullsNotAllowed)) throw error
+      proposed = { refused: true }
+    }
   } else {
     await github.updatePull(pull.number, { title, body })
-    ;({ number } = pull)
-    action = 'updated'
+    proposed = { number: pull.number, action: 'updated' }
   }
   const started = (await github.checkRuns(branchHead, CHECK)) === 0
   if (started) await github.dispatchWorkflow(CHECK_WORKFLOW, UPGRADE_BRANCH)
-  return { number, action, started }
+  return { ...proposed, started }
 }
 
-function upgradeBody({ lock, upgrade, findings, marked, interfaces, head, now }) {
+// The one issue that stands in for the upgrade pull request while GitHub does
+// not let the workflow open it. Returns { number, action }.
+async function keepTracking(github, tracking, context) {
+  const { lock, upgrade, head, now } = context
+  const compare = `${REPOSITORY_URL}/compare/main...${UPGRADE_BRANCH}?expand=1`
+  const title = `Open the pull request that pins Canvas MCP ${upgrade.version}`
+  const body = [
+    TRACKING_MARKER,
+    'GitHub Actions may not open pull requests in this repository, so the weekly run could not open the one that pins Canvas MCP ' +
+      `[${upgrade.version}](${canvasReleaseUrl(upgrade.version)}) in place of [${lock.version}](${canvasReleaseUrl(lock.version)}). ` +
+      `Its branch \`${UPGRADE_BRANCH}\` is ready, and \`${CHECK}\` runs there.`,
+    '',
+    `A core maintainer (${CORE_MAINTAINERS.map(login => `\`${login}\``).join(' or ')}) can [open the pull request](${compare}). ` +
+      'The next weekly run then keeps it current and closes this issue.',
+    '',
+    ...resultsTable(context),
+    '',
+    `Written by the weekly run on ${day(now)}, for main at ${head.slice(0, 7)}.`,
+    '',
+  ].join('\n')
+  if (tracking === undefined) return { number: (await github.createIssue({ title, body })).number, action: 'opened' }
+  if (tracking.body === body && tracking.title === title) return { number: tracking.number, action: 'kept' }
+  await github.updateIssue(tracking.number, { title, body })
+  return { number: tracking.number, action: 'updated' }
+}
+
+function upgradeBody(context) {
+  const { lock, upgrade, head, now } = context
+  return [
+    `Pins Canvas MCP [${upgrade.version}](${canvasReleaseUrl(upgrade.version)}) in place of [${lock.version}](${canvasReleaseUrl(lock.version)}). ` +
+      `\`${LOCK}\` names the release and the SHA-256 of its SHA256SUMS.txt, as the weekly run downloaded it.`,
+    '',
+    ...resultsTable(context),
+    '',
+    `This pull request merges once \`${CHECK}\` passes on it, which builds and tests every hosted plugin on this branch against the new pin. ` +
+      `Pull requests opened with \`GITHUB_TOKEN\` start no workflow, so the weekly run starts \`${CHECK}\` with \`workflow_dispatch\`. ` +
+      'A plugin marked `needs-maintainer` does not block it. Fix a failing plugin on this branch or in its own pull request.',
+    '',
+    `Written by the weekly run on ${day(now)}, for main at ${head.slice(0, 7)}.`,
+    '',
+  ].join('\n')
+}
+
+// Each plugin's result against the newer release: a heading and a table.
+function resultsTable({ upgrade, findings, marked, interfaces }) {
   const rows = findings.map(({ manifest, result }) => {
     const { id } = manifest
     const issue = marked.get(id)
@@ -266,23 +337,7 @@ function upgradeBody({ lock, upgrade, findings, marked, interfaces, head, now })
     const works = interfaces === null ? 'Not checked' : verdicts.map(({ supported, text }) => (supported ? text : `**${text}**`)).join('; ') || '—'
     return `| [\`${id}\`](${REPOSITORY_URL}/tree/main/plugins/${id}) | ${cell(built)} | ${cell(works)} |`
   })
-  return [
-    `Pins Canvas MCP [${upgrade.version}](${canvasReleaseUrl(upgrade.version)}) in place of [${lock.version}](${canvasReleaseUrl(lock.version)}). ` +
-      `\`${LOCK}\` names the release and the SHA-256 of its SHA256SUMS.txt, as the weekly run downloaded it.`,
-    '',
-    `## Each plugin on Canvas MCP ${upgrade.version}`,
-    '',
-    '| Plugin | Build and test | `worksWith` |',
-    '| --- | --- | --- |',
-    ...rows,
-    '',
-    `This pull request merges once \`${CHECK}\` passes on it, which builds and tests every hosted plugin on this branch against the new pin. ` +
-      `Pull requests opened with \`GITHUB_TOKEN\` start no workflow, so the weekly run starts \`${CHECK}\` with \`workflow_dispatch\`. ` +
-      'A plugin marked `needs-maintainer` does not block it. Fix a failing plugin on this branch or in its own pull request.',
-    '',
-    `Written by the weekly run on ${day(now)}, for main at ${head.slice(0, 7)}.`,
-    '',
-  ].join('\n')
+  return [`## Each plugin on Canvas MCP ${upgrade.version}`, '', '| Plugin | Build and test | `worksWith` |', '| --- | --- | --- |', ...rows]
 }
 
 // { state: 'missing' | 'current' | 'older' }

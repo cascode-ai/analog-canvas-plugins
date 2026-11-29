@@ -4,7 +4,7 @@
 // request and the index. GitHub is the JSON file of support.mjs.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { addHostedPlugin, commit, copyFixture, githubFake, readIndex, registry } from './support.mjs'
@@ -333,4 +333,61 @@ test('the report takes results only for the release that is newest now', async t
   assert.equal(reported.code, 1)
   assert.match(reported.stderr, /^registry: dist\/weekly\.json tested Canvas MCP 0\.0\.1 \([0-9a-f]{64}\), not 0\.0\.2 \([0-9a-f]{64}\); run --weekly again\n$/)
   assert.equal((await readGitHub(root)).pulls, undefined)
+})
+
+const isTracking = ({ body }) => body.startsWith('<!-- canvas-upgrade -->')
+
+test('when GitHub refuses the workflow a pull request, it keeps the branch and one tracking issue with the link to open it, and still writes the index', async t => {
+  const root = await copyFixture(t, 'valid')
+  commit(root, 'main')
+  const newer = await addCanvasRelease(root, '0.0.2', INTERFACES)
+  // As in an organization that does not allow GitHub Actions to create pull requests.
+  await githubWith(root, { canvasReleases: [mcp('0.0.2')], pullsRefused: true })
+
+  const first = await weekly(root)
+  await rm(join(root, '_site'), { recursive: true })
+  const second = await weekly(root, { GITHUB_ACTIONS: 'true' })
+
+  let state = await readGitHub(root)
+  assert.equal(state.pulls, undefined)
+  assert.equal(state.branches['canvas-upgrade'].files['canvas.lock.json'], lockText('0.0.2', newer))
+  assert.deepEqual(state.dispatches[0], { workflow: 'registry.yml', ref: 'canvas-upgrade' })
+  const tracking = state.issues.filter(isTracking)
+  assert.equal(tracking.length, 1)
+  const [issue] = tracking
+  assert.equal(issue.state, 'open')
+  assert.equal(issue.title, 'Open the pull request that pins Canvas MCP 0.0.2')
+  assert.ok(issue.body.includes('(https://github.com/cascode-ai/analog-canvas-plugins/compare/main...canvas-upgrade?expand=1)'))
+  assert.ok(issue.body.includes('`chenzc24` or `Arcadia-1`'))
+  assert.doesNotMatch(issue.body, /@/)
+  assert.match(rowOf(issue.body, 'sample-skill'), /\| Passes \| agent-api 3\.0: supported/)
+  assert.match(rowOf(issue.body, 'netlist-bridge'), /\| Registered; built in its own repository \|/)
+  assert.match(first.stdout, /^- GitHub Actions may not open pull requests here, so tracking issue #1 opened with the link to open one: Canvas MCP 0\.0\.1 → 0\.0\.2; started `check` on canvas-upgrade\.$/m)
+  assert.match(second.stdout, /^- GitHub Actions may not open pull requests here, so tracking issue #1 kept with the link to open one: /m)
+  assert.match(second.stdout, /^::warning title=Upgrade pull request::GitHub Actions may not open pull requests here; open it from tracking issue #1$/m)
+  assert.equal((await readIndex(root)).indexVersion, 1)
+
+  // A core maintainer opens it by hand; the next run keeps it current and closes the tracking issue.
+  await editGitHub(root, state => (state.pulls = [{ number: 9, title: 'Upgrade', body: '', head: 'canvas-upgrade', base: 'main', state: 'open' }]))
+  const opened = await weekly(root)
+
+  state = await readGitHub(root)
+  assert.equal(state.pulls[0].title, 'Pin Canvas MCP 0.0.2')
+  const closed = state.issues.find(isTracking)
+  assert.equal(closed.state, 'closed')
+  assert.match(closed.comments[0], /#9/)
+  assert.match(opened.stdout, /^- Upgrade pull request #9 updated: /m)
+})
+
+test('once the newer release is pinned, the next run closes the tracking issue', async t => {
+  const root = await copyFixture(t, 'valid')
+  const tracking = { number: 3, title: 'Open the pull request that pins Canvas MCP 0.0.1', body: '<!-- canvas-upgrade -->\nOpen it.', state: 'open', createdAt: daysAgo(7) }
+  await githubWith(root, { issues: [tracking], pullsRefused: true })
+
+  const reported = await weekly(root)
+
+  const [closed] = (await readGitHub(root)).issues
+  assert.equal(closed.state, 'closed')
+  assert.match(closed.comments[0], /Canvas MCP 0\.0\.1 is pinned/)
+  assert.match(reported.stdout, /^- Closed tracking issue #3: Canvas MCP 0\.0\.1 is pinned\.$/m)
 })
