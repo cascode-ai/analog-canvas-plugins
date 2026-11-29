@@ -34,6 +34,7 @@ import {
   loadFullCatalog,
   catalogMarkdown,
   convertDesign,
+  convertNativeConnectivity,
   defaultPresentation,
 } from "../../virtuoso-import/adapter/index.js";
 import { checkWithCanvas } from "../../virtuoso-import/adapter/canvas-check.js";
@@ -67,7 +68,7 @@ function errorCategory(code: string): string {
     return "INVALID_SOURCE";
   if (code === "CANCELLED") return "CANCELLED";
   if (code === "TIMEOUT") return "TIMEOUT";
-  if (code === "ARGUMENT_ERROR" || code === "INVALID_OPTION" || code === "INVALID_SCALE") return "INVALID_ARGUMENT";
+  if (code === "ARGUMENT_ERROR" || code === "INVALID_OPTION" || code === "INVALID_SCALE" || code === "INVALID_NATIVE_CONNECTIVITY") return "INVALID_ARGUMENT";
   if (code === "INTERNAL_ERROR") return "INTERNAL_ERROR";
   return "CONVERSION_FAILED";
 }
@@ -226,6 +227,7 @@ const help = `Offline Virtuoso to Analog Canvas converter (no Bridge or LLM)
   save-mappings SNAPSHOT --settings FILE [--mappings FILE] [--dry-run] [--replace]
   convert SNAPSHOT --out DIRECTORY [--project-file NAME.icproj.json] [--flat] [--replace] [--config FILE] [--mappings FILE] [--scale NUMBER|auto] [--bus-mode reject|bundled] [--disabled-instances keep|omit] [--isolated-ports keep|omit] [--unmapped-devices generic-box|error] [--canvas-mcp PATH]
   check PROJECT.icproj.json --out NEW_DIRECTORY [--report REPORT.json] [--canvas-mcp PATH]
+  native-connectivity PROJECT.icproj.json --settings PLAN.json --out NEW_DIRECTORY [--canvas-mcp PATH]
   config [FILE]
 Default personal files: INSTALLATION/personal/config.json and personal/mappings.json.
 Canvas check: convert and check open the result with a Canvas MCP in local mode (--canvas-mcp, else CANVAS_MCP;
@@ -274,6 +276,7 @@ const allowed: Record<string, string[]> = {
     "canvas-mcp",
   ],
   check: ["out", "report", "canvas-mcp"],
+  "native-connectivity": ["settings", "out", "canvas-mcp"],
   catalog: [],
   defaults: [],
   config: [],
@@ -365,6 +368,14 @@ async function main() {
       return;
     }
     if (!input) throw new BackendError("ARGUMENT_ERROR", "Input path required");
+    if (command === "native-connectivity") {
+      if (!canvas) throw new BackendError("CANVAS_MCP_REQUIRED", "native-connectivity needs a local Canvas MCP");
+      const out = required("out");
+      const result = await convertNativeConnectivity(await json(input), await json(required("settings")), canvas);
+      await bundle(out, { "project.icproj.json": encode(result.project), "report.json": encode(result.report) });
+      process.stdout.write(encode({ ok: true, status: "success", output: path.resolve(out), result: result.report }));
+      return;
+    }
     if (command === "check") {
       if (!canvas) throw new BackendError("CANVAS_MCP_REQUIRED",
         "check needs a Canvas MCP: pass --canvas-mcp PATH or set CANVAS_MCP (and ANALOG_CANVAS_HEADLESS)");

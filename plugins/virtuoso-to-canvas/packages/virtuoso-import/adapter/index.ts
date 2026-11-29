@@ -8,6 +8,7 @@ import {assessFidelity} from './fidelity.js';
 import {describeShapes} from './source-symbol.js';
 import {checkWithCanvas, type CanvasCheck} from './canvas-check.js';
 import type {CanvasMcp} from '../../canvas-local/index.js';
+export {convertNativeConnectivity, NativeConnectivityPlanSchema} from './native-connectivity.js';
 import {
   scanDesign,
   resolveMappings,

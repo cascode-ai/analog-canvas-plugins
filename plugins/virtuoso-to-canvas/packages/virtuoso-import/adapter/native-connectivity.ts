@@ -1,0 +1,449 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import {
+  CanvasRefusedError,
+  runLocal,
+  type CanvasMcp,
+} from "../../canvas-local/index.js";
+import { BackendError, digest, stable, z } from "../core/index.js";
+
+const id = z.string().min(1);
+const at = z.tuple([z.number().finite(), z.number().finite()]);
+const nets = z.array(id).min(1).max(256);
+export const NativeConnectivityPlanSchema = z.strictObject({
+  version: z.literal(1),
+  documentId: id,
+  arrays: z
+    .array(
+      z.strictObject({
+        id,
+        prefix: z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/),
+        members: z
+          .array(
+            z.strictObject({
+              instanceId: id,
+              index: z.number().int().nonnegative(),
+            }),
+          )
+          .min(2)
+          .max(256),
+      }),
+    )
+    .default([]),
+  points: z.array(
+    z.discriminatedUnion("kind", [
+      z.strictObject({
+        kind: z.literal("port"),
+        id,
+        at,
+        name: id,
+        direction: z.enum(["input", "output", "inout", "passive"]),
+        nets,
+      }),
+      z.strictObject({ kind: z.literal("junction"), id, at, nets }),
+      z.strictObject({
+        kind: z.literal("array-pin"),
+        id,
+        arrayId: id,
+        pin: id,
+      }),
+    ]),
+  ),
+  wires: z.array(
+    z.strictObject({
+      id,
+      from: id,
+      to: id,
+      nets: nets.optional(),
+      bends: z.array(at).default([]),
+    }),
+  ),
+});
+type Plan = z.infer<typeof NativeConnectivityPlanSchema>;
+type Endpoint = ({ terminal: [string, string] } | { junction: string }) & {
+  memberId?: string;
+};
+type Terminal = { instanceId: string; pinName: string; memberId?: string };
+type ReadNet = { id: string; name: string; terminals: Terminal[] };
+type NativePoint = {
+  endpoint: Endpoint;
+  members: Map<string, string | undefined>;
+};
+const documentSchema = z.looseObject({
+  id,
+  instances: z.array(
+    z.looseObject({ id, type: id, name: z.string().optional() }),
+  ),
+  netlist: z.looseObject({
+    terminals: z.array(z.looseObject({ id, name: id })),
+  }),
+  nets: z.array(z.looseObject({ id, at: z.unknown() })),
+  instanceGroups: z
+    .array(z.looseObject({ id, memberIds: z.array(id) }))
+    .optional(),
+  junctions: z.array(z.looseObject({ id })),
+  routes: z.array(z.looseObject({ id })),
+  connections: z.looseObject({ unrouted: z.array(z.array(z.unknown())) }),
+});
+const projectSchema = z.looseObject({
+  schemaVersion: z.literal(87),
+  topDocumentId: id,
+  documents: z.array(documentSchema),
+});
+type Document = z.infer<typeof documentSchema>;
+function invalid(message: string): never {
+  throw new BackendError("INVALID_NATIVE_CONNECTIVITY", message);
+}
+function distinct<T>(values: T[], description: string) {
+  if (new Set(values).size !== values.length)
+    invalid("Duplicate " + description);
+}
+function assemble(
+  doc: Document,
+  plan: Plan,
+  before: ReadNet[],
+  pinLocations: Map<string, [number, number]>,
+) {
+  const parts = new Map(doc.instances.map((i) => [i.id, i]));
+  const grouped = new Set(doc.instanceGroups?.flatMap((g) => g.memberIds));
+  const groupMembers = new Map<string, string[]>();
+  const allocated = new Set(
+    [
+      ...doc.instances,
+      ...doc.netlist.terminals,
+      ...doc.junctions,
+      ...doc.routes,
+      ...(doc.instanceGroups ?? []),
+      ...doc.nets,
+    ].map((x) => x.id),
+  );
+  function reserve(value: string) {
+    if (allocated.has(value)) invalid("ID already in use: " + value);
+    allocated.add(value);
+    return value;
+  }
+  for (const group of plan.arrays) {
+    const ids = group.members.map((m) => m.instanceId),
+      step = group.members[1]!.index - group.members[0]!.index;
+    if (
+      Math.abs(step) !== 1 ||
+      group.members.some(
+        (m, i) => m.index !== group.members[0]!.index + i * step,
+      )
+    )
+      invalid(
+        "Array indices must be contiguous in declaration order: " + group.id,
+      );
+    for (const m of group.members) {
+      const part = parts.get(m.instanceId);
+      if (
+        !part ||
+        grouped.has(m.instanceId) ||
+        part.type === "port" ||
+        part.type !== parts.get(ids[0]!)?.type
+      )
+        invalid(
+          "Array member is missing, grouped, or has a different symbol: " +
+            m.instanceId,
+        );
+      if (m.instanceId === ids[0] && !Array.isArray(part.coordinate))
+        invalid("Place the array leader: " + m.instanceId);
+      part.name = group.prefix + m.index;
+      grouped.add(m.instanceId);
+    }
+    (doc.instanceGroups ??= []).push({
+      id: reserve(group.id),
+      collapsed: true,
+      memberIds: ids,
+      referencePrefix: group.prefix,
+    });
+    groupMembers.set(group.id, ids);
+  }
+  distinct(
+    doc.instances
+      .filter((p) => p.name && p.type !== "port")
+      .map((p) => p.name!.toLowerCase()),
+    "instance reference",
+  );
+  const byNet = new Map(before.map((n) => [n.id, n]));
+  const anchors = new Map(doc.nets.map((n) => [n.id, n.at]));
+  const owner = new Map(
+    before.flatMap((n) =>
+      n.terminals.map(
+        (t) =>
+          [
+            stable([t.instanceId, t.pinName, t.memberId ?? null]),
+            n.id,
+          ] as const,
+      ),
+    ),
+  );
+  const points = new Map<string, NativePoint>();
+  const added = new Map<string, Terminal[]>();
+  for (const p of plan.points) {
+    reserve(p.id);
+    let netIds: string[], endpoint: Endpoint;
+    let anchored: { instanceId: string; pinName: string } | undefined;
+    if (p.kind === "array-pin") {
+      const ids =
+        groupMembers.get(p.arrayId) ?? invalid("Unknown array: " + p.arrayId);
+      netIds = ids.map(
+        (i) =>
+          owner.get(stable([i, p.pin, null])) ??
+          invalid("Missing scalar endpoint: " + i + "." + p.pin),
+      );
+      anchored = { instanceId: ids[0]!, pinName: p.pin };
+      if (new Set(netIds).size === 1) {
+        points.set(p.id, {
+          endpoint: { terminal: [ids[0]!, p.pin] },
+          members: new Map([[netIds[0]!, undefined]]),
+        });
+        continue;
+      }
+    } else netIds = p.nets;
+    distinct(netIds, "lane in " + p.id);
+    const lanes = netIds.map((netId, i) => {
+      const net = byNet.get(netId) ?? invalid("Unknown scalar Net: " + netId);
+      if (!anchors.get(netId))
+        invalid("Net has no existing electrical anchor: " + netId);
+      return {
+        id: "member-" + digest([p.id, i]).slice(0, 20),
+        name: net.name,
+        netId,
+      };
+    });
+    const first = lanes[0]!,
+      vector = lanes.length > 1;
+    if (p.kind === "port") {
+      if (!vector && p.name !== first.name)
+        invalid("Scalar port must name its Net: " + p.name);
+      const terminalId = reserve("terminal-" + digest(p.id).slice(0, 20));
+      doc.instances.push({
+        id: p.id,
+        type: "port",
+        coordinate: p.at,
+        labels: [
+          {
+            id: reserve("label-" + digest(p.id).slice(0, 20)),
+            kind: "instance-label",
+            order: 0,
+            alignment: "end",
+            bind: { kind: "cell-terminal-name", terminalId },
+            anchor: {
+              offset: [-10, -10],
+              fallback: [p.at[0] - 10, p.at[1] - 10],
+            },
+          },
+        ],
+      });
+      doc.netlist.terminals.push({
+        id: terminalId,
+        name: p.name,
+        direction: p.direction,
+        netId: first.netId,
+        interfaceInstanceIds: [p.id],
+        ...(vector ? { signal: { expression: p.name, members: lanes } } : {}),
+      });
+      endpoint = { terminal: [p.id, "P"] };
+      for (const lane of lanes) {
+        const terminals = added.get(lane.netId) ?? [];
+        terminals.push({
+          instanceId: p.id,
+          pinName: "P",
+          ...(vector ? { memberId: lane.id } : {}),
+        });
+        added.set(lane.netId, terminals);
+      }
+    } else {
+      const coordinate =
+        p.kind === "array-pin"
+          ? (pinLocations.get(stable([anchored!.instanceId, p.pin])) ??
+            invalid("Canvas cannot locate array pin " + p.pin))
+          : p.at;
+      doc.junctions.push({
+        id: p.id,
+        coordinate,
+        role: "route-anchor",
+        ...(vector ? { members: lanes.map(({ id }) => ({ id })) } : {}),
+        ...(anchored ? { contactAnchor: anchored } : {}),
+      });
+      endpoint = { junction: p.id };
+    }
+    for (const l of lanes)
+      doc.connections.unrouted.push([
+        anchors.get(l.netId),
+        { ...endpoint, ...(vector ? { memberId: l.id } : {}) },
+      ]);
+    points.set(p.id, {
+      endpoint,
+      members: new Map(lanes.map((l) => [l.netId, vector ? l.id : undefined])),
+    });
+  }
+  for (const wire of plan.wires) {
+    const a =
+      points.get(wire.from) ?? invalid("Unknown wire start: " + wire.from);
+    const b = points.get(wire.to) ?? invalid("Unknown wire end: " + wire.to);
+    const selected = wire.nets ?? [...a.members.keys()];
+    distinct(selected, "wire lane: " + wire.id);
+    for (const n of selected)
+      if (!a.members.has(n) || !b.members.has(n))
+        invalid("Wire " + wire.id + " has an unmatched Net " + n);
+    const vector = selected.length > 1,
+      first = selected[0]!;
+    const start = {
+      ...a.endpoint,
+      ...(!vector && a.members.get(first)
+        ? { memberId: a.members.get(first) }
+        : {}),
+    };
+    const end = {
+      ...b.endpoint,
+      ...(!vector && b.members.get(first)
+        ? { memberId: b.members.get(first) }
+        : {}),
+    };
+    const leg = (index: number) =>
+      reserve("leg-" + digest([wire.id, index]).slice(0, 20));
+    doc.routes.push({
+      id: reserve(wire.id),
+      start,
+      legs: [
+        ...wire.bends.map((coordinate, i) => ({
+          id: leg(i),
+          bend: reserve("bend-" + digest([wire.id, i]).slice(0, 20)),
+          coordinate,
+        })),
+        { id: leg(wire.bends.length), ...end },
+      ],
+      ...(vector
+        ? {
+            members: selected.map((n, i) => ({
+              id: "lane-" + digest([wire.id, i]).slice(0, 20),
+              startMemberId: a.members.get(n),
+              endMemberId: b.members.get(n),
+            })),
+          }
+        : {}),
+    });
+  }
+  return added;
+}
+
+/** Add native array and bus geometry to verified scalar connectivity in a portable Project. */
+export async function convertNativeConnectivity(
+  input: unknown,
+  settings: unknown,
+  canvas: CanvasMcp,
+) {
+  const project = projectSchema.parse(input);
+  const parsed = NativeConnectivityPlanSchema.safeParse(settings);
+  if (!parsed.success) {
+    throw new BackendError(
+      "INVALID_NATIVE_CONNECTIVITY",
+      "Invalid native connectivity plan",
+      parsed.error.issues,
+    );
+  }
+  const plan = parsed.data;
+  const doc = project.documents.find((d) => d.id === plan.documentId);
+  if (!doc || doc.id !== project.topDocumentId)
+    invalid("Expected the top-level Cell: " + plan.documentId);
+  const work = await mkdtemp(path.join(os.tmpdir(), "vc-native-"));
+  const file = path.join(work, "project.icproj.json"),
+    out = path.join(work, "canonical.icproj.json");
+  const inspect = async (): Promise<ReadNet[]> => {
+    const calls = doc.nets.map(({ id }) => ({
+      tool: "inspect",
+      args: { documentId: doc.id, target: { kind: "net", id } },
+    }));
+    const [summary, ...results] = await runLocal(canvas, work, [
+      {
+        tool: "inspect",
+        args: {
+          documentId: doc.id,
+          target: { kind: "document" },
+          detail: "parts",
+        },
+      },
+      ...calls,
+    ]);
+    if (
+      !summary?.ok ||
+      stable(summary.value.nets.map((n: ReadNet) => n.id).sort()) !==
+        stable(doc.nets.map((n) => n.id).sort())
+    )
+      invalid(
+        "Expected the declared Net identities to match Canvas logical Nets",
+      );
+    return results.map((r, i) => {
+      if (!r.ok || r.value.id !== doc.nets[i]!.id)
+        invalid("Cannot resolve unambiguous scalar Net " + doc.nets[i]!.id);
+      return r.value as ReadNet;
+    });
+  };
+  try {
+    await writeFile(file, JSON.stringify(project));
+    const before = await inspect();
+    const pinLocations = new Map<string, [number, number]>();
+    if (plan.arrays.length) {
+      const leaders = plan.arrays.map((g) => g.members[0]!.instanceId);
+      const results = await runLocal(
+        canvas,
+        work,
+        leaders.map((id) => ({
+          tool: "inspect",
+          args: { documentId: doc.id, target: { kind: "object", id } },
+        })),
+      );
+      for (const [i, r] of results.entries()) {
+        if (!r.ok || !Array.isArray(r.value.pins))
+          invalid("Cannot inspect array leader " + leaders[i]);
+        for (const pin of r.value.pins) {
+          const at = pin.connection?.gridLanding;
+          if (at)
+            pinLocations.set(stable([leaders[i], pin.name]), [at.x, at.y]);
+        }
+      }
+    }
+    const added = assemble(doc, plan, before, pinLocations);
+    await writeFile(file, JSON.stringify(project));
+    const [exported] = await runLocal(canvas, work, [
+      { tool: "export_file", args: { artifact: "project", outputPath: out } },
+    ]);
+    if (!exported?.ok)
+      invalid(
+        "Canvas refused the native Project: " + JSON.stringify(exported?.value),
+      );
+    const bytes = await readFile(out);
+    await writeFile(file, bytes);
+    const after = await inspect();
+    for (const [i, n] of before.entries()) {
+      const expected = [...n.terminals, ...(added.get(n.id) ?? [])]
+        .map((t) => stable(t))
+        .sort();
+      const actual = after[i]!;
+      if (
+        n.name !== actual.name ||
+        stable(expected) !==
+          stable(actual.terminals.map((t) => stable(t)).sort())
+      )
+        invalid("Scalar connectivity changed on Net " + n.id);
+    }
+    return {
+      project: JSON.parse(bytes.toString("utf8")),
+      report: {
+        canvasMcp: canvas.version,
+        verifiedNets: before.length,
+        sourceTerminals: before.reduce((sum, n) => sum + n.terminals.length, 0),
+        arrays: plan.arrays.length,
+        wires: plan.wires.length,
+      },
+    };
+  } catch (error) {
+    if (error instanceof CanvasRefusedError) invalid(error.message);
+    throw error;
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+}
