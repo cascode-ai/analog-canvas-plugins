@@ -233,14 +233,22 @@ def convert(data, config, presentation=None):
             pins[pin["name"]] = (at["x"], at["y"])
         identity = instance_ids[inst["id"]]
         source_pins = {}
+        # A box has one contact per terminal: it is placed by the first figure, and wires
+        # reaching any other figure of the same terminal end on that contact.
+        boxed = "externalDefinitionId" in rule and "catalogSymbolId" not in rule
+        extra_figures = {}
         for terminal in inst["terminals"]:
-            if len(terminal["pins"]) != 1:
+            if len(terminal["pins"]) != 1 and not (boxed and terminal["pins"]):
                 raise ValueError(f"Expected one pin figure for {inst['id']}.{terminal['name']}")
             mapped = rule["pins"].get(terminal["name"])
             if mapped not in pins:
                 raise ValueError(f"No target pin for {inst['id']}.{terminal['name']}")
             source_pins[mapped] = transform(terminal["pins"][0]["worldCenter"])
             pin_map[(inst["id"], terminal["name"])] = (identity, mapped)
+            if len(terminal["pins"]) > 1:
+                extra_figures[mapped] = [transform(p["worldCenter"]) for p in terminal["pins"][1:]]
+                report.setdefault("mergedPinFigures", []).append(
+                    {"sourceId": inst["id"], "pin": terminal["name"], "figures": len(terminal["pins"])})
         if inst["id"] in port_by_instance:
             source_pins["P"] = transform(inst["position"])
         if not source_pins and "externalDefinitionId" not in rule:
@@ -365,7 +373,8 @@ def convert(data, config, presentation=None):
                         report["hiddenBulkPins"].append({"sourceId": inst["id"], "targetId": identity,
                                                         "pin": mapped, "netId": terminal["netId"]})
                         continue
-                    endpoints[terminal["netId"]][source_pins[mapped]].append((identity, mapped))
+                    for point in [source_pins[mapped], *extra_figures.get(mapped, [])]:
+                        endpoints[terminal["netId"]][point].append((identity, mapped))
 
     # A direct horizontal source wire can be preserved with a short capacitor lead
     # when the other pin is grounded and the required shift stays local.
