@@ -1,0 +1,40 @@
+{
+  "name": "virtuoso-to-canvas",
+  "version": "0.1.0-rc.1",
+  "description": "Convert a Cadence Virtuoso schematic into an Analog Canvas Project file",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "virtuoso-to-canvas": "./dist/packages/cli/src/main.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/packages/virtuoso-import/index.d.ts",
+      "import": "./dist/packages/virtuoso-import/index.js"
+    },
+    "./core": {
+      "types": "./dist/packages/virtuoso-import/core/index.d.ts",
+      "import": "./dist/packages/virtuoso-import/core/index.js"
+    },
+    "./canvas-adapter": {
+      "types": "./dist/packages/virtuoso-import/adapter/index.d.ts",
+      "import": "./dist/packages/virtuoso-import/adapter/index.js"
+    }
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/test.mjs",
+    "cli": "node dist/packages/cli/src/main.js"
+  },
+  "dependencies": {
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "5.9.3"
+  }
+}

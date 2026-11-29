@@ -1,0 +1,31 @@
+{
+  "id": "virtuoso-to-canvas",
+  "name": "Virtuoso to Canvas",
+  "description": "Converts a Cadence Virtuoso schematic into an Analog Canvas Project file.",
+  "kind": "eda",
+  "runsIn": "Cadence Virtuoso, with Node.js 24 and Python 3.9 on the host or on your own machine",
+  "worksWith": {
+    "project-file": "48",
+    "agent-api": "3.0"
+  },
+  "maintainers": [
+    "chenzc24"
+  ],
+  "version": "0.1.0-rc.1",
+  "build": {
+    "runtime": "node",
+    "build": "npm ci --no-audit --no-fund && npm run build",
+    "test": "npm test",
+    "files": [
+      "package.json",
+      "dist/packages",
+      "packages/virtuoso-import/engine",
+      "node_modules/zod",
+      "skill",
+      "rules",
+      "schemas",
+      "scripts/node24.sh",
+      "docs"
+    ]
+  }
+}

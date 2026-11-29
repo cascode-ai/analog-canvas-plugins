@@ -16,6 +16,7 @@ Before relying on a listing, read [RULES.md](RULES.md): what may be listed, what
 | Plugin | Id | Kind | Runs in | Works with | What it does |
 | --- | --- | --- | --- | --- | --- |
 | [Virtuoso to RNL](https://github.com/rich-netlist/rnl-virtuoso) | `rnl-virtuoso` | eda | Cadence Virtuoso IC6.1.8 | rnl 0.4 | Exports Virtuoso schematics, one cell or a whole library, as RNL 0.4 files that Canvas imports. |
+| [Virtuoso to Canvas](https://github.com/cascode-ai/analog-canvas-plugins/tree/main/plugins/virtuoso-to-canvas) | `virtuoso-to-canvas` | eda | Cadence Virtuoso, with Node.js 24 and Python 3.9 on the host or on your own machine | agent-api 3.0, project-file 48 | Converts a Cadence Virtuoso schematic into an Analog Canvas Project file. |
 <!-- plugins:end -->
 
 Each merge publishes the same list as [index.json](https://cascode-ai.github.io/analog-canvas-plugins/index.json). Check a hosted plugin's download against the `SHA256SUMS.txt` in its Release.
