@@ -23,10 +23,11 @@ without network access.
    sha256sum -c SHA256SUMS.txt
    ```
 
-2. On the host, unpack it where it can stay, for example `/tools`:
+2. On the host, extract the archive into `/tools`. It creates the
+   `/tools/virtuoso-to-canvas` directory.
 
    ```sh
-   unzip virtuoso-to-canvas-0.1.0-rc.1.zip -d /tools/virtuoso-to-canvas
+   unzip virtuoso-to-canvas-0.1.0-rc.1.zip -d /tools
    ```
 
 3. Check the runtimes. The converter needs Node.js 24 or newer and Python 3.9 or
