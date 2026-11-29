@@ -137,3 +137,17 @@ export function fixture() {
   );
   return snapshot;
 }
+
+// Virtuoso keeps design variables, such as the Rbias of the fixture's
+// resistors, in ADE rather than in the schematic. The Project refers to them
+// without defining them, so Canvas warns once per instance
+// (ERC_UNRESOLVED_PARAMETER, since Canvas MCP 0.17.128).
+export const DESIGN_VARIABLE_WARNINGS = [
+  ["ERC_UNRESOLVED_PARAMETER", "warning", "R1", "Rbias"],
+  ["ERC_UNRESOLVED_PARAMETER", "warning", "R2", "Rbias"],
+];
+// ERC findings as [code, severity, reference, unresolved parameter], sorted.
+export const ercFindings = (erc) =>
+  erc
+    .map((d) => [d.code, d.severity, d.message.split(" ")[0], d.parameters?.unresolved])
+    .sort((a, b) => (a.join() < b.join() ? -1 : a.join() > b.join() ? 1 : 0));
