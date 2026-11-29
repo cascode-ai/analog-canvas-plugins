@@ -134,6 +134,23 @@ test('duplicate source master terminal names stop import before choosing a conta
   );
 });
 
+test('a master terminal drawn with several pin figures falls back to a box that keeps its nets', async () => {
+  const source = triangleCircuit();
+  const master = source.symbols.find((s) => s.id === 'buffer-symbol');
+  master.terminals[1].pins.push({ worldCenter: [0, 0.25], localCenter: [0, 0.25], instanceId: null });
+  const mapping = prepareMappings(source, builtin, catalog).settings;
+  const { project, report } = await convertDesign(source, mapping, { runtime });
+  const item = report.representations.find((r) => r.instanceId === 'X1');
+  assert.deepEqual([item.kind, item.reason], ['generic-box', 'ambiguous-master-pin']);
+  assert(item.shapes.every((s) => s.status === 'omitted'));
+  const [out, mid] = await withCanvas(project, [
+    { tool: 'inspect', args: { target: { kind: 'net', name: 'OUT' } } },
+    { tool: 'inspect', args: { target: { kind: 'net', name: 'MID' } } },
+  ]);
+  assert(out.terminals.some((t) => t.pinName === 'Y'));
+  assert(mid.terminals.some((t) => t.pinName === 'A'));
+});
+
 test('each evaluated outline, rotation, mirror and magnification keeps its source contacts and nets', async () => {
   const fixture = triangleCircuit();
   const source = { ...fixture, instances: [], symbols: [], nets: [], shapes: [], terminals: [] };

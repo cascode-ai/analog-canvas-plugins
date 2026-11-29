@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BackendError, digest, type Snapshot } from '../core/index.js';
+import { digest, type Snapshot } from '../core/index.js';
 import type { BlockSymbol, ExternalSubcircuitDefinition } from './generic-box.js';
 
 type Master = Snapshot['symbols'][number];
@@ -165,11 +165,8 @@ export function sourceArtwork(
   for (const pin of box.pins) {
     const terminal = master.terminals.find((t) => t.name === pin.name);
     if (!terminal?.pins.length) return fallback('master-pin-location-unavailable');
-    if (terminal.pins.length > 1)
-      throw new BackendError('AMBIGUOUS_SOURCE_PIN', `Multiple pin figures on ${inst.id}.${pin.name}`, {
-        instanceId: inst.id,
-        pinName: pin.name,
-      });
+    // The artwork cannot choose one contact; the box keeps the pin and its net.
+    if (terminal.pins.length > 1) return fallback('ambiguous-master-pin');
     // The exporter records master pin positions in its identity transform.
     const figure = terminal.pins[0]!;
     const local = figure.localCenter ?? figure.worldCenter;
