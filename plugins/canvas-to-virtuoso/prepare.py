@@ -1,20 +1,37 @@
-"""Prepare a Virtuoso Bridge schematic from a Canvas eda-source export offline."""
+"""Prepare a Virtuoso Bridge schematic from Canvas eda-source exports offline."""
 import argparse
+from collections import Counter
 from pathlib import Path
 
 from common import read_json, write_json
-from virtuoso import bridge_api, plan_circuit, prepare_manifest
+from virtuoso import SOURCE_SCHEMA, bridge_api, plan_circuit, prepare_manifest
+
+
+def combine(parser, paths):
+    """Canvas exports one Cell per file; a batch manifest holds every selected Cell."""
+    circuits = []
+    for path in paths:
+        source = read_json(path)
+        if source.get("schema") != SOURCE_SCHEMA or not isinstance(source.get("circuits"), list):
+            parser.error(f"{path}: expected a Canvas {SOURCE_SCHEMA} file")
+        circuits.extend(source["circuits"])
+    duplicates = sorted(name for name, count in Counter(
+        circuit.get("cellName") for circuit in circuits).items() if count > 1)
+    if duplicates:
+        parser.error("Cells appear in more than one input: " + ", ".join(map(str, duplicates)))
+    return {"schema": SOURCE_SCHEMA, "circuits": circuits}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", required=True, type=Path, help="Canvas eda-source v1 JSON")
+    parser.add_argument("--input", required=True, type=Path, action="append",
+                        help="Canvas eda-source v1 JSON; repeat for several Cells")
     parser.add_argument("--process-map", required=True, type=Path)
     parser.add_argument("--process", required=True)
     parser.add_argument("--output", required=True, type=Path, help="New bundle directory")
     args = parser.parse_args()
 
-    manifest = prepare_manifest(read_json(args.input))
+    manifest = prepare_manifest(combine(parser, args.input))
     mapping = bridge_api().load_process_map(args.process_map)
     if args.process not in mapping["processes"]:
         parser.error(f"Unknown process: {args.process}")

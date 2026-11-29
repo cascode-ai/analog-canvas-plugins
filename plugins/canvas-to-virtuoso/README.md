@@ -24,23 +24,28 @@ masters, pin offsets and parameter names for that PDK.
 
 ## Use with Canvas
 
-The input is a Canvas `analog-canvas-eda-source-v1` JSON file. The existing Canvas
-EDA exporter's `source.json` has this format. Editor and local MCP export of a selected
-Cell are tracked in [Canvas #2710](https://github.com/cascode-ai/analog-canvas/issues/2710).
+The input is the eda-source file Canvas exports for one Cell (format
+`analog-canvas-eda-source-v1`, Canvas MCP 0.17.130 or newer). In the Canvas editor,
+open the Cell and choose **File › Export › EDA Source…**. An Agent with Canvas MCP
+can call `export_file` with `artifact: "eda-source"`, the `documentId` of the Cell
+and an `outputPath`. Canvas writes no file when the Cell uses something this format
+cannot carry, such as a call to another Cell, and names the reason in its error.
 
 ```sh
-.venv/bin/python prepare.py --input source.json --process-map process-map.json --process my_pdk --output bundle
+.venv/bin/python prepare.py --input ota.json --process-map process-map.json --process my_pdk --output bundle
 .venv/bin/python import_one.py --input bundle/schematic.json --cell ota --process-map process-map.json --process my_pdk --env /secure/bridge.env --profile lab_a --output import-results
 ```
 
 Preparation writes `schematic.json` and `preflight.json` in a new directory after
-all Cells pass planning. The adapter reports unsupported internal supply markers,
-expanded inverters and unmapped parameters before opening Virtuoso. Native ports
-use `inout` and keep the original direction as metadata.
+all Cells pass planning. The adapter reports unsupported internal supply markers
+and unmapped parameters before opening Virtuoso. Native ports use `inout` and keep
+the original direction as metadata.
 
-Use `import_batch.py` in place of `import_one.py` and omit `--cell` for all Cells,
-or repeat it for a subset. The batch preflights every selected Cell, checks the live
-master pin offsets, then imports and verifies one Cell at a time with overwrite disabled.
+To import several Cells, export each one and repeat `--input` for every file; the
+Cell names must differ. Then use `import_batch.py` in place of `import_one.py` and
+omit `--cell` for all Cells, or repeat it for a subset. The batch preflights every
+selected Cell, checks the live master pin offsets, then imports and verifies one Cell
+at a time with overwrite disabled.
 It stops on the first failure. Inspect `import-journal.jsonl`, `import-result.json`
 and the target library before a retry. Each attempt requires a fresh results directory.
 

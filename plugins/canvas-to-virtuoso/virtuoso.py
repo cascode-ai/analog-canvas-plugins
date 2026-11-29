@@ -8,6 +8,8 @@ from pathlib import Path
 
 from common import number, same_number
 
+SOURCE_SCHEMA = "analog-canvas-eda-source-v1"
+
 
 def bridge_api():
     try:
@@ -19,7 +21,7 @@ def bridge_api():
 
 def prepare_manifest(source):
     """Adapt the Canvas source projection, without applying HES size policies."""
-    if source.get("schema") != "analog-canvas-eda-source-v1":
+    if source.get("schema") != SOURCE_SCHEMA:
         raise ValueError("Expected a Canvas source projection, not an HES target manifest")
     result = copy.deepcopy(source)
     result["schema"] = "virtuoso-bridge-exact-schematic-v1"
