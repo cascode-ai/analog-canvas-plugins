@@ -10,6 +10,8 @@ Anything that changes Canvas itself, such as a format reader or writer, an MCP t
 
 Each change is one pull request; contributors open it from a fork. [The check](#the-check) runs on every pull request.
 
+See [AGENTS.md](AGENTS.md) for language conventions and repository maintenance skills.
+
 ## Register an existing repository
 
 Your code, issues and releases stay in your repository, which must be public and have at least one Release. Add `plugins/<id>/canvas-plugin.json` with `source` and `install`; see [the manifest](#the-manifest).
@@ -61,6 +63,16 @@ The check requires that:
 - a changed `version` is above the version at the base and above every version already released;
 - the pinned Canvas assets match `canvas.lock.json` before any plugin is built;
 - `template/` and each changed hosted plugin build and test in isolation, and their `files` exist after the build.
+
+## The weekly check
+
+Every Monday, and whenever a core maintainer starts it, the Weekly workflow runs `node scripts/registry.mjs --weekly`, which builds and tests every hosted plugin against the newest Canvas MCP release, then `--report`:
+
+- When a Canvas MCP release is newer than the pin, it opens or updates the one pull request, from the branch `canvas-upgrade`, that pins it in `canvas.lock.json` and lists each plugin's result against it. It starts `check` on that branch, since a pull request opened by the workflow starts no workflow itself. The pull request merges once `check` passes. Where GitHub does not let the workflow open pull requests, as the cascode-ai organization does today, it keeps the branch and one issue that links to opening the pull request by hand, and the next run takes the pull request over and closes that issue.
+- Each registered plugin's `source` must be public, not archived, and have a Release.
+- Each plugin's `worksWith` is compared with the `interfaces.json` that the pinned release publishes: a version is supported from its `oldestRead` up to its `writes`. A release without `interfaces.json` leaves `worksWith` unchecked.
+- Each failing plugin keeps one issue, which mentions its maintainers; the first run that finds no problem closes it. After 60 days open, the index marks the plugin `"status": "needs-maintainer"`, and its failing build no longer blocks a Canvas upgrade. Anyone may then [adopt it](#adopt-a-plugin), and a core maintainer may move it to `archive/`.
+- It reports when Canvas's committed copy of the index, `config/plugins-index.json` in the Canvas repository, is older than the current index.
 
 ## Merging
 

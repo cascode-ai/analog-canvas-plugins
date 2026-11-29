@@ -13,7 +13,8 @@ test('CLI separates ordinary/debug outputs and persists repeatable failures',asy
   try {
     const source=path.join(dir,'source.json');await fs.writeFile(source,JSON.stringify(fixture()));
     const normal=path.join(dir,'normal');let r=run('convert',source,'--out',normal);
-    assert.equal(r.status,0,r.stderr);assert.equal(JSON.parse(r.stdout).status,'success');
+    // Canvas warns about the fixture's design variable Rbias: see DESIGN_VARIABLE_WARNINGS.
+    assert.equal(r.status,0,r.stderr);assert.equal(JSON.parse(r.stdout).status,'success_with_warnings');
     assert.deepEqual((await fs.readdir(normal)).sort(),['project.icproj.json','report.json']);
     const preview=path.join(dir,'preview');r=run('convert',source,'--out',preview,'--preview');assert.equal(r.status,0,r.stderr);
     assert.deepEqual((await fs.readdir(preview)).sort(),['preview.svg','project.icproj.json','report.json']);

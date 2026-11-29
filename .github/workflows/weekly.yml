@@ -1,0 +1,96 @@
+# Every week, and on demand: the registry command tests every hosted plugin
+# against the newest Canvas MCP release, then reports. The report keeps one
+# issue per failing plugin, opens or updates the one upgrade pull request and
+# starts its check, and republishes the index with each plugin's status. As in
+# registry.yml, plugin code runs only in the job without a token.
+name: Weekly
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read # the snapshot lists open health issues
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/cache@v6
+        with:
+          path: .canvas
+          key: canvas-${{ hashFiles('canvas.lock.json') }}
+      # As in registry.yml: the read-only token lists Canvas's releases in a
+      # step that runs no plugin code, and the next step reads that.
+      - run: node scripts/registry.mjs --snapshot "$RUNNER_TEMP/github.json"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      # A failing plugin is a result in dist/weekly.json, not a failed step.
+      - run: node scripts/registry.mjs --weekly
+        env:
+          REGISTRY_GITHUB_SNAPSHOT: ${{ runner.temp }}/github.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: weekly
+          path: dist/weekly.json
+
+  report:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the upgrade branch
+      pull-requests: write # the upgrade pull request
+      issues: write # one issue per failing plugin
+      actions: write # starts check on the upgrade branch
+      checks: read # whether check already ran there
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: weekly
+          path: dist
+      - run: node scripts/registry.mjs --report
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  publish:
+    needs: report
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
