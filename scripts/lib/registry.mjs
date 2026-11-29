@@ -5,11 +5,12 @@
 // manifests. Each step runs only when every earlier one found no problem.
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { buildInIsolation } from './build.mjs'
+import { buildEach } from './build.mjs'
 import { LOCK, prepareCanvas } from './canvas.mjs'
 import { isRegistered, loadFolders, readText } from './folders.mjs'
 import { blobId, headCommit, readBase } from './git.mjs'
 import { openGitHub, REPOSITORY } from './github.mjs'
+import { healthIssues, needsMaintainer, statusesOf } from './issues.mjs'
 import { buildIndex, TABLE_END, TABLE_START, withPluginTable } from './outputs.mjs'
 import { releasePlanned } from './release.mjs'
 import { checkFolders } from './rules.mjs'
@@ -17,7 +18,7 @@ import { checkVersions, releaseTag } from './versions.mjs'
 
 export const README = 'README.md'
 export const INDEX_PATH = '_site/index.json'
-const CANVAS_CACHE = '.canvas'
+export const CANVAS_CACHE = '.canvas'
 const log = message => console.log(message)
 
 // Returns { problems } sorted by file and line. When there are none it also
@@ -46,7 +47,7 @@ export async function runRegistry(root, { check = false, base: baseRef } = {}) {
 
   // A check also builds template/, so the plugin everyone copies keeps working.
   const toBuild = [...(await changedSince(root, base, hosted)), ...(check && folders.template ? [folders.template] : [])]
-  const built = await buildHosted(root, toBuild)
+  const built = await buildHosted(root, toBuild, { base, planned: versions.planned, github })
   if (built.problems.length > 0) return { problems: built.problems }
   const planned = versions.planned.map(release => ({ ...release, archive: built.archives.find(archive => archive.id === release.id) }))
   return {
@@ -61,9 +62,9 @@ export async function runRegistry(root, { check = false, base: baseRef } = {}) {
 }
 
 // After a merge: creates the Releases the check planned, then builds the index
-// from this checkout's manifests and GitHub's own list of releases, so what is
-// published never depends on files the plugin builds could reach.
-// Returns { problems } or { problems: [], index }.
+// from this checkout's manifests, GitHub's own list of releases and the open
+// health issues, so what is published never depends on files the plugin
+// builds could reach. Returns { problems } or { problems: [], index }.
 export async function runRelease(root) {
   const github = openGitHub()
   await releasePlanned(root, github, log)
@@ -71,16 +72,25 @@ export async function runRelease(root) {
   const problems = checkFolders(folders).sort(byFileAndLine)
   if (problems.length > 0) return { problems }
   const hosted = folders.plugins.filter(folder => !isRegistered(folder.manifest))
-  return { problems, index: buildIndex(folders.plugins.map(folder => folder.manifest), await listReleases(github, hosted)) }
+  const statuses = statusesOf(needsMaintainer(healthIssues(await listIssues(github))))
+  return { problems, index: buildIndex(folders.plugins.map(folder => folder.manifest), await listReleases(github, hosted), statuses) }
 }
 
 // Only hosted plugins have releases, so without one nothing is asked of GitHub.
-async function listReleases(github, hosted) {
+export async function listReleases(github, hosted) {
   if (hosted.length === 0) return []
   try {
     return await github.listReleases()
   } catch (error) {
     throw new Error(`could not list the releases of ${REPOSITORY}: ${error.message}`)
+  }
+}
+
+export async function listIssues(github) {
+  try {
+    return await github.listIssues()
+  } catch (error) {
+    throw new Error(`could not list the issues of ${REPOSITORY}: ${error.message}`)
   }
 }
 
@@ -92,20 +102,42 @@ async function changedSince(root, base, hosted) {
   return hosted.filter(folder => base.changed(folder))
 }
 
-// Nothing downloads when no hosted plugin needs building.
-async function buildHosted(root, folders) {
+// Nothing downloads when no hosted plugin needs building. Each failing build
+// is a problem, unless it is tolerated.
+async function buildHosted(root, folders, context) {
   if (folders.length === 0) return { problems: [], archives: [] }
   const { problems, canvas } = await prepareCanvas(root, join(root, CANVAS_CACHE))
   if (problems.length > 0) return { problems }
-  const archives = []
-  for (const folder of folders) {
-    log(`Building ${folder.dir} in isolation against Canvas MCP ${canvas.version}.`)
-    const result = await buildInIsolation(folder, canvas, log)
-    if (result.problems.length > 0) return { problems: result.problems }
-    log(`Built ${folder.dir} in isolation.`)
-    archives.push({ id: folder.manifest.id, version: folder.manifest.version, ...result.archive })
+  const results = await buildEach(folders, canvas, log)
+  const failed = results.filter(result => result.problems.length > 0)
+  const passing = await tolerated(failed, context)
+  return {
+    problems: failed.filter(result => !passing.has(result)).flatMap(result => result.problems),
+    archives: results
+      .filter(result => result.archive !== undefined)
+      .map(({ folder, archive }) => ({ id: folder.manifest.id, version: folder.manifest.version, ...archive })),
+    canvasVersion: canvas.version,
   }
-  return { problems: [], archives, canvasVersion: canvas.version }
+}
+
+// A plugin that needs a maintainer no longer blocks a Canvas upgrade: its
+// failing build passes while its folder is as it was at the base, so that only
+// the Canvas pin changed under it, and while it is not being released. Issues
+// are listed only when such a build fails. Returns the tolerated results.
+async function tolerated(failed, { base, planned, github }) {
+  const candidates = failed.filter(
+    ({ folder }) => folder.dir.startsWith('plugins/') && !base?.changed(folder) && !planned.some(({ id }) => id === folder.manifest.id),
+  )
+  if (candidates.length === 0) return new Set()
+  const marked = needsMaintainer(healthIssues(await listIssues(github)))
+  const passing = new Set()
+  for (const result of candidates) {
+    const issue = marked.get(result.folder.manifest.id)
+    if (issue === undefined) continue
+    log(`${result.folder.dir} fails, but it needs a maintainer (#${issue.number}), so it does not block: ${result.problems[0].message}`)
+    passing.add(result)
+  }
+  return passing
 }
 
 // A planned release in the shape GitHub lists releases, so the index counts it.
@@ -122,6 +154,6 @@ function describeReadmeProblem(readme, updated, check) {
   return undefined
 }
 
-function byFileAndLine(a, b) {
+export function byFileAndLine(a, b) {
   return (a.file < b.file ? -1 : a.file > b.file ? 1 : 0) || (a.line ?? 0) - (b.line ?? 0)
 }

@@ -19,7 +19,7 @@ Before relying on a listing, read [RULES.md](RULES.md): what may be listed, what
 | [Virtuoso to Canvas](https://github.com/cascode-ai/analog-canvas-plugins/tree/main/plugins/virtuoso-to-canvas) | `virtuoso-to-canvas` | eda | Cadence Virtuoso, with Node.js 24 and Python 3.9 on the host or on your own machine | agent-api 3.0, project-file 48 | Converts a Cadence Virtuoso schematic into an Analog Canvas Project file. |
 <!-- plugins:end -->
 
-Each merge publishes the same list as [index.json](https://cascode-ai.github.io/analog-canvas-plugins/index.json). Check a hosted plugin's download against the `SHA256SUMS.txt` in its Release.
+Each merge publishes the same list as [index.json](https://cascode-ai.github.io/analog-canvas-plugins/index.json). Check a hosted plugin's download against the `SHA256SUMS.txt` in its Release. An entry with `"status": "needs-maintainer"` has failed [the weekly check](CONTRIBUTING.md#the-weekly-check) for more than 60 days.
 
 ## License
 
