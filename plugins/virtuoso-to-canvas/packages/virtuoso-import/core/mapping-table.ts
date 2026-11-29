@@ -407,15 +407,16 @@ export function projectMappings(
   snapshot.omittedAttachments = attachments.filter((a) => nets.has(a.netId));
   snapshot.omittedPortInterfaces = source.terminals.filter(t=>t.pins.length>0&&t.pins.every(p=>p.instanceId&&isolatedPorts.has(p.instanceId)))
     .map(t=>({name:t.name,netId:t.netId,direction:t.direction}));
+  const simplified = omittedInstances.size > 0 || [...omittedPins.values()].some(p => p.size > 0);
+  // These backlinks describe the complete saved OA view.
+  if (simplified) delete snapshot.nativeConnectivity;
   validateSnapshot(snapshot);
   return {
     snapshot,
     mappings,
     unmappedInstances,
     report: {
-      simplified:
-        omittedInstances.size > 0 ||
-        [...omittedPins.values()].some((p) => p.size > 0),
+      simplified,
       omittedInstances: [...omittedInstances],
       isolatedPortMode,
       isolatedPorts: [...isolatedPorts],

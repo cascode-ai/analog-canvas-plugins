@@ -69,6 +69,13 @@ function example() {
   };
   return s;
 }
+test("a filtered snapshot drops full-view evidence and preserves the original export", () => {
+  const source = example();
+  const rules = {version:1,devices:{"analogLib/res":{omit:true}}};
+  const {snapshot} = core.projectMappings(source, rules, []);
+  assert.equal(snapshot.nativeConnectivity, undefined);
+  assert.equal(core.readNativeConnectivity(source).endpoints.length, 4);
+});
 test("source member order, mixed signal names, broadcasts and ports agree with scalar OA backlinks", () => {
   const s = example(),
     e = core.readNativeConnectivity(s);

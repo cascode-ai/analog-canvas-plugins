@@ -67,6 +67,12 @@ test("native-connectivity preserves real scalar parts while authoring an array, 
     },
   ]);
   assert(opened.ok, JSON.stringify(opened.value));
+  const baseline = JSON.parse(await fs.readFile(original, "utf8"));
+  baseline.documents[0].instances.find(i => i.id === "r2").labels = [{
+    id: "existing-name", kind: "instance-label", order: 0, bind: "name",
+    alignment: "start", anchor: {offset:[0,-30], fallback:[340,10]},
+  }];
+  await fs.writeFile(original, JSON.stringify(baseline));
   const plan = {
     version: 1,
     documentId: d.id,
@@ -91,6 +97,7 @@ test("native-connectivity preserves real scalar parts while authoring an array, 
         nets: ["n0", "n1", "n2"],
       },
       { kind: "array-pin", id: "data", arrayId: "ra", pin: "1" },
+      { kind: "port", id: "subset-pin", name: "CLK,D<1>", direction: "output", at: [200,-50], nets: ["n2","n0"] },
       { kind: "junction", id: "subset", at: [100, -50], nets: ["n2", "n0"] },
       { kind: "array-pin", id: "shared", arrayId: "ra", pin: "2" },
       { kind: "junction", id: "supply", at: [150, 80], nets: ["n3"] },
@@ -125,6 +132,10 @@ test("native-connectivity preserves real scalar parts while authoring an array, 
   );
   const cell = project.documents[0];
   assert.deepEqual(cell.instanceGroups[0].memberIds, ["r0", "r1", "r2"]);
+  const [rendered] = await runLocal(canvas, out, [{tool:"render",args:{}}]);
+  assert(rendered.ok);
+  const svg = Buffer.from(rendered.content.find(c => c.mimeType === "image/svg+xml").data,"base64").toString();
+  assert.match(svg, /R7&lt;2:0&gt;/);
   assert.equal(cell.routes.find((r) => r.id === "vector").members.length, 3);
   assert.equal(cell.routes.find((r) => r.id === "slice").members.length, 2);
   assert.equal(

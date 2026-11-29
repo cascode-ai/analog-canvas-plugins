@@ -73,7 +73,12 @@ type NativePoint = {
 const documentSchema = z.looseObject({
   id,
   instances: z.array(
-    z.looseObject({ id, type: id, name: z.string().optional() }),
+    z.looseObject({
+      id,
+      type: id,
+      name: z.string().optional(),
+      labels: z.array(z.looseObject({id, bind:z.unknown().optional(), order:z.number().optional()})).optional(),
+    }),
   ),
   netlist: z.looseObject({
     terminals: z.array(z.looseObject({ id, name: id })),
@@ -84,6 +89,7 @@ const documentSchema = z.looseObject({
     .optional(),
   junctions: z.array(z.looseObject({ id })),
   routes: z.array(z.looseObject({ id })),
+  annotations: z.array(z.looseObject({id, order:z.number().optional()})).optional(),
   connections: z.looseObject({ unrouted: z.array(z.array(z.unknown())) }),
 });
 const projectSchema = z.looseObject({
@@ -108,9 +114,12 @@ function assemble(
   const parts = new Map(doc.instances.map((i) => [i.id, i]));
   const grouped = new Set(doc.instanceGroups?.flatMap((g) => g.memberIds));
   const groupMembers = new Map<string, string[]>();
+  const existingLabels = [...doc.instances.flatMap(i => i.labels ?? []), ...(doc.annotations ?? [])];
+  let labelOrder = existingLabels.reduce((order,label) => Math.max(order, label.order ?? -1), -1) + 1;
   const allocated = new Set(
     [
       ...doc.instances,
+      ...existingLabels,
       ...doc.netlist.terminals,
       ...doc.junctions,
       ...doc.routes,
@@ -158,6 +167,18 @@ function assemble(
       memberIds: ids,
       referencePrefix: group.prefix,
     });
+    const leader = parts.get(ids[0]!)!;
+    if (!leader.labels?.some(label => label.bind === "name")) {
+      const [x,y] = leader.coordinate as [number,number];
+      (leader.labels ??= []).push({
+        id: reserve("array-label-" + digest(group.id).slice(0,20)),
+        kind: "instance-label",
+        bind: "name",
+        order: labelOrder++,
+        alignment: "start",
+        anchor: {offset: [20,-30], fallback: [x+20,y-30]},
+      });
+    }
     groupMembers.set(group.id, ids);
   }
   distinct(
@@ -227,7 +248,7 @@ function assemble(
           {
             id: reserve("label-" + digest(p.id).slice(0, 20)),
             kind: "instance-label",
-            order: 0,
+            order: labelOrder++,
             alignment: "end",
             bind: { kind: "cell-terminal-name", terminalId },
             anchor: {
