@@ -1,0 +1,405 @@
+{
+  "schemaVersion": 1,
+  "technology": "hes",
+  "spacingFactor": 1.5,
+  "devices": {
+    "nmos": {
+      "master": "hes/n_mos_a",
+      "pins": {
+        "D": "D",
+        "G": "G",
+        "S": "S",
+        "B": "B"
+      },
+      "pinOffsets": {
+        "D": [
+          40,
+          30
+        ],
+        "G": [
+          0,
+          0
+        ],
+        "S": [
+          40,
+          -30
+        ],
+        "B": [
+          50,
+          -10
+        ]
+      },
+      "anchorPins": [
+        "D",
+        "S"
+      ],
+      "symbolBasis": "R0",
+      "inputs": {
+        "w": {
+          "quantity": "length",
+          "positive": true
+        },
+        "l": {
+          "quantity": "length",
+          "min": "130n",
+          "max": "20u"
+        },
+        "nf": {
+          "integer": true,
+          "default": "1",
+          "positive": true
+        },
+        "m": {
+          "integer": true,
+          "default": "1",
+          "positive": true
+        }
+      },
+      "outputs": [
+        {
+          "field": "calcParam",
+          "literal": "FingerWidth",
+          "check": false
+        },
+        {
+          "field": "fingers",
+          "source": "nf"
+        },
+        {
+          "field": "w",
+          "source": "w"
+        },
+        {
+          "field": "l",
+          "source": "l"
+        },
+        {
+          "field": "m",
+          "source": "m"
+        },
+        {
+          "field": "fw",
+          "source": "w",
+          "divideBy": "nf",
+          "write": false,
+          "min": "150n",
+          "max": "50u"
+        }
+      ],
+      "models": [
+        "NMOS",
+        "nch_ulvt_mac",
+        "sky130_fd_pr__nfet_01v8"
+      ]
+    },
+    "pmos": {
+      "master": "hes/p_mos_a",
+      "pins": {
+        "D": "D",
+        "G": "G",
+        "S": "S",
+        "B": "B"
+      },
+      "pinOffsets": {
+        "D": [
+          40,
+          -30
+        ],
+        "G": [
+          0,
+          0
+        ],
+        "S": [
+          40,
+          30
+        ],
+        "B": [
+          50,
+          10
+        ]
+      },
+      "anchorPins": [
+        "D",
+        "S"
+      ],
+      "symbolBasis": "R0",
+      "inputs": {
+        "w": {
+          "quantity": "length",
+          "positive": true
+        },
+        "l": {
+          "quantity": "length",
+          "min": "130n",
+          "max": "20u"
+        },
+        "nf": {
+          "integer": true,
+          "default": "1",
+          "positive": true
+        },
+        "m": {
+          "integer": true,
+          "default": "1",
+          "positive": true
+        }
+      },
+      "outputs": [
+        {
+          "field": "calcParam",
+          "literal": "FingerWidth",
+          "check": false
+        },
+        {
+          "field": "fingers",
+          "source": "nf"
+        },
+        {
+          "field": "w",
+          "source": "w"
+        },
+        {
+          "field": "l",
+          "source": "l"
+        },
+        {
+          "field": "m",
+          "source": "m"
+        },
+        {
+          "field": "fw",
+          "source": "w",
+          "divideBy": "nf",
+          "write": false,
+          "min": "150n",
+          "max": "50u"
+        }
+      ],
+      "models": [
+        "PMOS",
+        "pch_ulvt_mac",
+        "sky130_fd_pr__pfet_01v8"
+      ]
+    },
+    "resistor": {
+      "master": "analog/res",
+      "pins": {
+        "P": "P",
+        "N": "N"
+      },
+      "pinOffsets": {
+        "P": [
+          0,
+          0
+        ],
+        "N": [
+          60,
+          0
+        ]
+      },
+      "anchorPins": [
+        "P",
+        "N"
+      ],
+      "symbolBasis": "R270",
+      "inputs": {
+        "value": {
+          "quantity": "resistance",
+          "positive": true
+        }
+      },
+      "outputs": [
+        {
+          "field": "R",
+          "source": "value"
+        },
+        {
+          "field": "M",
+          "literal": "1"
+        }
+      ]
+    },
+    "capacitor": {
+      "master": "analog/cap",
+      "pins": {
+        "P": "P",
+        "N": "N"
+      },
+      "pinOffsets": {
+        "P": [
+          0,
+          0
+        ],
+        "N": [
+          60,
+          0
+        ]
+      },
+      "anchorPins": [
+        "P",
+        "N"
+      ],
+      "symbolBasis": "R270",
+      "inputs": {
+        "value": {
+          "quantity": "capacitance",
+          "positive": true
+        }
+      },
+      "outputs": [
+        {
+          "field": "C",
+          "source": "value"
+        },
+        {
+          "field": "M",
+          "literal": "1"
+        }
+      ]
+    },
+    "inductor": {
+      "master": "analog/ind",
+      "pins": {
+        "P": "P",
+        "N": "N"
+      },
+      "pinOffsets": {
+        "P": [
+          0,
+          0
+        ],
+        "N": [
+          60,
+          0
+        ]
+      },
+      "anchorPins": [
+        "P",
+        "N"
+      ],
+      "symbolBasis": "R270",
+      "inputs": {
+        "value": {
+          "quantity": "inductance",
+          "positive": true
+        }
+      },
+      "outputs": [
+        {
+          "field": "L",
+          "source": "value"
+        },
+        {
+          "field": "M",
+          "literal": "1"
+        }
+      ]
+    },
+    "voltage-source": {
+      "master": "analog/vdc",
+      "pins": {
+        "P": "P",
+        "N": "N"
+      },
+      "pinOffsets": {
+        "P": [
+          0,
+          0
+        ],
+        "N": [
+          0,
+          -60
+        ]
+      },
+      "anchorPins": [
+        "P",
+        "N"
+      ],
+      "symbolBasis": "R0",
+      "inputs": {
+        "waveform": {
+          "equals": "dc",
+          "default": "dc"
+        },
+        "dc": {
+          "quantity": "voltage"
+        },
+        "acMagnitude": {
+          "quantity": "voltage",
+          "optional": true,
+          "min": "0"
+        },
+        "acPhase": {
+          "optional": true
+        }
+      },
+      "outputs": [
+        {
+          "field": "DC",
+          "source": "dc"
+        },
+        {
+          "field": "ACMAG",
+          "source": "acMagnitude"
+        },
+        {
+          "field": "ACPHASE",
+          "source": "acPhase"
+        }
+      ]
+    },
+    "current-source": {
+      "master": "analog/idc",
+      "pins": {
+        "P": "P",
+        "N": "N"
+      },
+      "pinOffsets": {
+        "P": [
+          0,
+          0
+        ],
+        "N": [
+          0,
+          -60
+        ]
+      },
+      "anchorPins": [
+        "P",
+        "N"
+      ],
+      "symbolBasis": "R0",
+      "inputs": {
+        "waveform": {
+          "equals": "dc",
+          "default": "dc"
+        },
+        "dc": {
+          "quantity": "current"
+        },
+        "acMagnitude": {
+          "quantity": "current",
+          "optional": true,
+          "min": "0"
+        },
+        "acPhase": {
+          "optional": true
+        }
+      },
+      "outputs": [
+        {
+          "field": "DC",
+          "source": "dc"
+        },
+        {
+          "field": "ACMAG",
+          "source": "acMagnitude"
+        },
+        {
+          "field": "ACPHASE",
+          "source": "acPhase"
+        }
+      ]
+    }
+  }
+}

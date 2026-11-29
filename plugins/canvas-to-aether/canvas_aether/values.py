@@ -1,0 +1,52 @@
+"""SPICE quantities and Aether CDF readback."""
+
+from decimal import Decimal
+
+import re
+
+_NUMBER = re.compile(r"^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*([a-zA-Z\u03a9\u03c9]*)$")
+_SCALE = {"": "1", "a": "1e-18", "f": "1e-15", "p": "1e-12", "n": "1e-9", "u": "1e-6",
+          "m": "1e-3", "k": "1e3", "meg": "1e6", "g": "1e9", "t": "1e12"}
+_UNITS = {"capacitance": {"f"}, "resistance": {"ohm", "ohms", "\u03c9"},
+          "inductance": {"h"}, "current": {"a"}, "voltage": {"v"}, "length": {"m"}}
+def number(value, bare_unit="m", quantity=None):
+    """Parse SPICE scales and optional dimension-checked trailing unit labels."""
+    match = _NUMBER.fullmatch(str(value).strip())
+    if not match or bare_unit not in ("m", "um") or (quantity and quantity not in _UNITS):
+        raise ValueError("Unsupported numeric literal or unit: %r (%s)" % (value, bare_unit))
+    suffix = match[2].lower()
+    if (quantity, match[2]) in (("current", "A"), ("capacitance", "F")):
+        prefix = ""
+    elif suffix in _SCALE:
+        prefix = suffix
+    else:
+        prefix = next((p for p in ("meg", "t", "g", "k", "m", "u", "n", "p", "f", "a")
+                       if suffix.startswith(p)), "")
+        unit = suffix[len(prefix):]
+        if unit not in _UNITS.get(quantity, set()):
+            raise ValueError("Unsupported %s unit: %r" % (quantity or "numeric", value))
+        if match[2].startswith("M") and prefix == "m":
+            raise ValueError("Ambiguous M before unit in %r; use m for milli or Meg for mega" % value)
+    scale = Decimal("1e-6") if not suffix and bare_unit == "um" else Decimal(_SCALE[prefix])
+    return Decimal(match[1]) * scale
+
+
+def literal(value):
+    return str(value.normalize())
+
+
+def same_number(left, right):
+    try:
+        a, b = number(left), number(right)
+        return abs(a - b) <= max(abs(a), abs(b)) * Decimal("1e-6")
+    except ValueError:
+        return False
+
+
+def check_parameters(actual, expected):
+    return {name: {"expected": value, "actual": actual.get(name)}
+            for name, value in expected.items() if actual.get(name) != value and not same_number(actual.get(name), value)}
+
+
+def read_parameters(ae, instance, expected):
+    return {name: str(ae.dbGetInstParam(instance, name).value) for name in expected}

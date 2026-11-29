@@ -1,0 +1,1042 @@
+[
+  {
+    "name": "ota",
+    "nets": [
+      "VSS",
+      "Vin1",
+      "Vin2",
+      "Vb",
+      "VDD",
+      "net0",
+      "net1",
+      "Vout"
+    ],
+    "instances": [
+      [
+        "M1",
+        "hes",
+        "p_mos_a",
+        [
+          {
+            "sourcePinName": "D",
+            "pinName": "D",
+            "netName": "Vout"
+          },
+          {
+            "sourcePinName": "G",
+            "pinName": "G",
+            "netName": "net1"
+          },
+          {
+            "sourcePinName": "S",
+            "pinName": "S",
+            "netName": "VDD"
+          },
+          {
+            "sourcePinName": "B",
+            "pinName": "B",
+            "netName": "VDD"
+          }
+        ],
+        {
+          "writes": [
+            [
+              "calcParam",
+              "FingerWidth"
+            ],
+            [
+              "fingers",
+              "1"
+            ],
+            [
+              "w",
+              "0.000001"
+            ],
+            [
+              "l",
+              "1.5E-7"
+            ],
+            [
+              "m",
+              "1"
+            ]
+          ],
+          "expected": {
+            "w": "0.000001",
+            "l": "1.5E-7",
+            "fingers": "1",
+            "m": "1",
+            "fw": "0.000001"
+          }
+        }
+      ],
+      [
+        "M2",
+        "hes",
+        "p_mos_a",
+        [
+          {
+            "sourcePinName": "D",
+            "pinName": "D",
+            "netName": "net1"
+          },
+          {
+            "sourcePinName": "G",
+            "pinName": "G",
+            "netName": "net1"
+          },
+          {
+            "sourcePinName": "S",
+            "pinName": "S",
+            "netName": "VDD"
+          },
+          {
+            "sourcePinName": "B",
+            "pinName": "B",
+            "netName": "VDD"
+          }
+        ],
+        {
+          "writes": [
+            [
+              "calcParam",
+              "FingerWidth"
+            ],
+            [
+              "fingers",
+              "1"
+            ],
+            [
+              "w",
+              "0.000001"
+            ],
+            [
+              "l",
+              "1.5E-7"
+            ],
+            [
+              "m",
+              "1"
+            ]
+          ],
+          "expected": {
+            "w": "0.000001",
+            "l": "1.5E-7",
+            "fingers": "1",
+            "m": "1",
+            "fw": "0.000001"
+          }
+        }
+      ],
+      [
+        "M3",
+        "hes",
+        "n_mos_a",
+        [
+          {
+            "sourcePinName": "D",
+            "pinName": "D",
+            "netName": "net1"
+          },
+          {
+            "sourcePinName": "G",
+            "pinName": "G",
+            "netName": "Vin1"
+          },
+          {
+            "sourcePinName": "S",
+            "pinName": "S",
+            "netName": "net0"
+          },
+          {
+            "sourcePinName": "B",
+            "pinName": "B",
+            "netName": "VSS"
+          }
+        ],
+        {
+          "writes": [
+            [
+              "calcParam",
+              "FingerWidth"
+            ],
+            [
+              "fingers",
+              "1"
+            ],
+            [
+              "w",
+              "0.000001"
+            ],
+            [
+              "l",
+              "1.5E-7"
+            ],
+            [
+              "m",
+              "1"
+            ]
+          ],
+          "expected": {
+            "w": "0.000001",
+            "l": "1.5E-7",
+            "fingers": "1",
+            "m": "1",
+            "fw": "0.000001"
+          }
+        }
+      ],
+      [
+        "M4",
+        "hes",
+        "n_mos_a",
+        [
+          {
+            "sourcePinName": "D",
+            "pinName": "D",
+            "netName": "Vout"
+          },
+          {
+            "sourcePinName": "G",
+            "pinName": "G",
+            "netName": "Vin2"
+          },
+          {
+            "sourcePinName": "S",
+            "pinName": "S",
+            "netName": "net0"
+          },
+          {
+            "sourcePinName": "B",
+            "pinName": "B",
+            "netName": "VSS"
+          }
+        ],
+        {
+          "writes": [
+            [
+              "calcParam",
+              "FingerWidth"
+            ],
+            [
+              "fingers",
+              "1"
+            ],
+            [
+              "w",
+              "0.000001"
+            ],
+            [
+              "l",
+              "1.5E-7"
+            ],
+            [
+              "m",
+              "1"
+            ]
+          ],
+          "expected": {
+            "w": "0.000001",
+            "l": "1.5E-7",
+            "fingers": "1",
+            "m": "1",
+            "fw": "0.000001"
+          }
+        }
+      ],
+      [
+        "M5",
+        "hes",
+        "n_mos_a",
+        [
+          {
+            "sourcePinName": "D",
+            "pinName": "D",
+            "netName": "net0"
+          },
+          {
+            "sourcePinName": "G",
+            "pinName": "G",
+            "netName": "Vb"
+          },
+          {
+            "sourcePinName": "S",
+            "pinName": "S",
+            "netName": "VSS"
+          },
+          {
+            "sourcePinName": "B",
+            "pinName": "B",
+            "netName": "VSS"
+          }
+        ],
+        {
+          "writes": [
+            [
+              "calcParam",
+              "FingerWidth"
+            ],
+            [
+              "fingers",
+              "1"
+            ],
+            [
+              "w",
+              "0.000001"
+            ],
+            [
+              "l",
+              "1.5E-7"
+            ],
+            [
+              "m",
+              "1"
+            ]
+          ],
+          "expected": {
+            "w": "0.000001",
+            "l": "1.5E-7",
+            "fingers": "1",
+            "m": "1",
+            "fw": "0.000001"
+          }
+        }
+      ]
+    ],
+    "placements": {
+      "M1": [
+        820,
+        950
+      ],
+      "M2": [
+        630,
+        950
+      ],
+      "M3": [
+        550,
+        725
+      ],
+      "M4": [
+        900,
+        725
+      ],
+      "M5": [
+        685,
+        568
+      ]
+    },
+    "orientations": {
+      "M1": "R0",
+      "M2": "MY",
+      "M3": "R0",
+      "M4": "MY",
+      "M5": "R0"
+    },
+    "ports": [
+      {
+        "occurrenceId": "P1",
+        "name": "Vin1",
+        "netName": "Vin1",
+        "direction": "inout",
+        "sourceSymbolId": "port",
+        "sourcePosition": {
+          "x": 340,
+          "y": 300
+        },
+        "sourceTransform": {
+          "rotation": 0,
+          "mirror": "none"
+        },
+        "synthesized": false,
+        "xy": [
+          500,
+          725
+        ]
+      },
+      {
+        "occurrenceId": "P2",
+        "name": "Vin2",
+        "netName": "Vin2",
+        "direction": "inout",
+        "sourceSymbolId": "port",
+        "sourcePosition": {
+          "x": 540,
+          "y": 300
+        },
+        "sourceTransform": {
+          "rotation": 0,
+          "mirror": "horizontal"
+        },
+        "synthesized": false,
+        "xy": [
+          950,
+          725
+        ]
+      },
+      {
+        "occurrenceId": "P3",
+        "name": "Vout",
+        "netName": "Vout",
+        "direction": "inout",
+        "sourceSymbolId": "port",
+        "sourcePosition": {
+          "x": 530,
+          "y": 250
+        },
+        "sourceTransform": {
+          "rotation": 0,
+          "mirror": "horizontal"
+        },
+        "synthesized": false,
+        "xy": [
+          928,
+          838
+        ]
+      },
+      {
+        "occurrenceId": "P4",
+        "name": "Vb",
+        "netName": "Vb",
+        "direction": "inout",
+        "sourceSymbolId": "port",
+        "sourcePosition": {
+          "x": 400,
+          "y": 370
+        },
+        "sourceTransform": {
+          "rotation": 0,
+          "mirror": "none"
+        },
+        "synthesized": false,
+        "xy": [
+          635,
+          568
+        ]
+      },
+      {
+        "occurrenceId": "GND1",
+        "name": "VSS",
+        "netName": "VSS",
+        "direction": "inout",
+        "sourceSymbolId": "port",
+        "sourcePosition": {
+          "x": 440,
+          "y": 400
+        },
+        "sourceTransform": {
+          "rotation": 0,
+          "mirror": "none"
+        },
+        "synthesized": false,
+        "xy": [
+          725,
+          500
+        ]
+      },
+      {
+        "reference": "M3",
+        "pinName": "B",
+        "name": "VSS",
+        "netName": "VSS",
+        "direction": "inout",
+        "occurrenceId": "BULK_M3",
+        "sourceSymbolId": "bulk-label",
+        "targetOrient": "R180",
+        "xy": [
+          645,
+          715
+        ]
+      },
+      {
+        "reference": "M4",
+        "pinName": "B",
+        "name": "VSS",
+        "netName": "VSS",
+        "direction": "inout",
+        "occurrenceId": "BULK_M4",
+        "sourceSymbolId": "bulk-label",
+        "targetOrient": "R0",
+        "xy": [
+          805,
+          715
+        ]
+      }
+    ],
+    "segments": [
+      [
+        "VDD",
+        [
+          568,
+          1040
+        ],
+        [
+          590,
+          1040
+        ]
+      ],
+      [
+        "VDD",
+        [
+          590,
+          1040
+        ],
+        [
+          860,
+          1040
+        ]
+      ],
+      [
+        "VDD",
+        [
+          860,
+          1040
+        ],
+        [
+          882,
+          1040
+        ]
+      ],
+      [
+        "VDD",
+        [
+          590,
+          980
+        ],
+        [
+          590,
+          1040
+        ]
+      ],
+      [
+        "VDD",
+        [
+          860,
+          980
+        ],
+        [
+          860,
+          1040
+        ]
+      ],
+      [
+        "net1",
+        [
+          590,
+          920
+        ],
+        [
+          590,
+          860
+        ]
+      ],
+      [
+        "net1",
+        [
+          590,
+          860
+        ],
+        [
+          590,
+          755
+        ]
+      ],
+      [
+        "Vout",
+        [
+          860,
+          755
+        ],
+        [
+          860,
+          838
+        ]
+      ],
+      [
+        "Vout",
+        [
+          860,
+          838
+        ],
+        [
+          860,
+          920
+        ]
+      ],
+      [
+        "net1",
+        [
+          630,
+          950
+        ],
+        [
+          702,
+          950
+        ]
+      ],
+      [
+        "net1",
+        [
+          702,
+          950
+        ],
+        [
+          820,
+          950
+        ]
+      ],
+      [
+        "net1",
+        [
+          590,
+          860
+        ],
+        [
+          702,
+          860
+        ]
+      ],
+      [
+        "net1",
+        [
+          702,
+          860
+        ],
+        [
+          702,
+          950
+        ]
+      ],
+      [
+        "net0",
+        [
+          590,
+          695
+        ],
+        [
+          590,
+          658
+        ]
+      ],
+      [
+        "net0",
+        [
+          590,
+          658
+        ],
+        [
+          725,
+          658
+        ]
+      ],
+      [
+        "net0",
+        [
+          725,
+          658
+        ],
+        [
+          860,
+          658
+        ]
+      ],
+      [
+        "net0",
+        [
+          860,
+          658
+        ],
+        [
+          860,
+          695
+        ]
+      ],
+      [
+        "net0",
+        [
+          725,
+          658
+        ],
+        [
+          725,
+          598
+        ]
+      ],
+      [
+        "Vout",
+        [
+          860,
+          838
+        ],
+        [
+          928,
+          838
+        ]
+      ],
+      [
+        "Vin1",
+        [
+          500,
+          725
+        ],
+        [
+          550,
+          725
+        ]
+      ],
+      [
+        "Vin2",
+        [
+          950,
+          725
+        ],
+        [
+          900,
+          725
+        ]
+      ],
+      [
+        "Vb",
+        [
+          635,
+          568
+        ],
+        [
+          685,
+          568
+        ]
+      ],
+      [
+        "VSS",
+        [
+          600,
+          715
+        ],
+        [
+          645,
+          715
+        ]
+      ],
+      [
+        "VSS",
+        [
+          850,
+          715
+        ],
+        [
+          805,
+          715
+        ]
+      ],
+      [
+        "VSS",
+        [
+          735,
+          558
+        ],
+        [
+          725,
+          558
+        ]
+      ],
+      [
+        "VSS",
+        [
+          725,
+          558
+        ],
+        [
+          725,
+          538
+        ]
+      ]
+    ]
+  },
+  {
+    "name": "rlc",
+    "nets": [
+      "mid",
+      "out",
+      "in",
+      "VSS"
+    ],
+    "instances": [
+      [
+        "C1",
+        "analog",
+        "cap",
+        [
+          {
+            "sourcePinName": "1",
+            "pinName": "P",
+            "netName": "out"
+          },
+          {
+            "sourcePinName": "2",
+            "pinName": "N",
+            "netName": "VSS"
+          }
+        ],
+        {
+          "writes": [
+            [
+              "C",
+              "1E-7"
+            ],
+            [
+              "M",
+              "1"
+            ]
+          ],
+          "expected": {
+            "C": "1E-7",
+            "M": "1"
+          }
+        }
+      ],
+      [
+        "L1",
+        "analog",
+        "ind",
+        [
+          {
+            "sourcePinName": "1",
+            "pinName": "P",
+            "netName": "mid"
+          },
+          {
+            "sourcePinName": "2",
+            "pinName": "N",
+            "netName": "out"
+          }
+        ],
+        {
+          "writes": [
+            [
+              "L",
+              "0.01"
+            ],
+            [
+              "M",
+              "1"
+            ]
+          ],
+          "expected": {
+            "L": "0.01",
+            "M": "1"
+          }
+        }
+      ],
+      [
+        "R1",
+        "analog",
+        "res",
+        [
+          {
+            "sourcePinName": "1",
+            "pinName": "P",
+            "netName": "in"
+          },
+          {
+            "sourcePinName": "2",
+            "pinName": "N",
+            "netName": "mid"
+          }
+        ],
+        {
+          "writes": [
+            [
+              "R",
+              "2E+2"
+            ],
+            [
+              "M",
+              "1"
+            ]
+          ],
+          "expected": {
+            "R": "2E+2",
+            "M": "1"
+          }
+        }
+      ],
+      [
+        "V1",
+        "analog",
+        "vdc",
+        [
+          {
+            "sourcePinName": "+",
+            "pinName": "P",
+            "netName": "in"
+          },
+          {
+            "sourcePinName": "-",
+            "pinName": "N",
+            "netName": "VSS"
+          }
+        ],
+        {
+          "writes": [
+            [
+              "DC",
+              "0"
+            ],
+            [
+              "ACMAG",
+              "1"
+            ]
+          ],
+          "expected": {
+            "DC": "0",
+            "ACMAG": "1"
+          }
+        }
+      ]
+    ],
+    "placements": {
+      "C1": [
+        1198,
+        665
+      ],
+      "L1": [
+        942,
+        770
+      ],
+      "R1": [
+        695,
+        770
+      ],
+      "V1": [
+        500,
+        665
+      ]
+    },
+    "orientations": {
+      "C1": "R270",
+      "L1": "R0",
+      "R1": "R0",
+      "V1": "R0"
+    },
+    "ports": [
+      {
+        "occurrenceId": "GND1",
+        "name": "VSS",
+        "netName": "VSS",
+        "direction": "inout",
+        "sourceSymbolId": "ground",
+        "sourcePosition": {
+          "x": 170,
+          "y": 290
+        },
+        "sourceTransform": {
+          "rotation": 0,
+          "mirror": "none"
+        },
+        "synthesized": false,
+        "xy": [
+          500,
+          522
+        ]
+      },
+      {
+        "occurrenceId": "GND2",
+        "name": "VSS",
+        "netName": "VSS",
+        "direction": "inout",
+        "sourceSymbolId": "ground",
+        "sourcePosition": {
+          "x": 480,
+          "y": 290
+        },
+        "sourceTransform": {
+          "rotation": 0,
+          "mirror": "none"
+        },
+        "synthesized": false,
+        "xy": [
+          1198,
+          522
+        ]
+      }
+    ],
+    "segments": [
+      [
+        "in",
+        [
+          500,
+          665
+        ],
+        [
+          500,
+          770
+        ]
+      ],
+      [
+        "in",
+        [
+          500,
+          770
+        ],
+        [
+          695,
+          770
+        ]
+      ],
+      [
+        "mid",
+        [
+          755,
+          770
+        ],
+        [
+          942,
+          770
+        ]
+      ],
+      [
+        "out",
+        [
+          1002,
+          770
+        ],
+        [
+          1198,
+          770
+        ]
+      ],
+      [
+        "out",
+        [
+          1198,
+          770
+        ],
+        [
+          1198,
+          665
+        ]
+      ],
+      [
+        "VSS",
+        [
+          500,
+          605
+        ],
+        [
+          500,
+          522
+        ]
+      ],
+      [
+        "VSS",
+        [
+          1198,
+          605
+        ],
+        [
+          1198,
+          522
+        ]
+      ]
+    ]
+  }
+]
