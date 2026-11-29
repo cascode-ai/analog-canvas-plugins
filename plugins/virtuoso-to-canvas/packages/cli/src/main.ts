@@ -238,6 +238,9 @@ const help = `Offline Virtuoso to Analog Canvas converter (no Bridge or LLM)
   native-convert SNAPSHOT --out NEW_DIRECTORY [--mappings FILE] [--config FILE] [--scale NUMBER|auto] [--model-library FILE] [--canvas-mcp PATH]
   config [FILE]
 Default personal files: INSTALLATION/personal/config.json and personal/mappings.json.
+Drawing style: convert and native-convert default to Razavi textbook symbols with dashed MOS body lines, including
+supplies; set presentation.bulkVisibility to hide-power-ground in --config FILE to hide body lines on supply nets.
+Unmapped cells share one external subcircuit per OA master under its netlist name; --model-library binds a netlist.
 Canvas check: convert and check open the result with a Canvas MCP in local mode (--canvas-mcp, else CANVAS_MCP;
 ANALOG_CANVAS_HEADLESS names its headless bundle), run verify, inspect and render, and write Canvas's current
 Project file version. Without one, convert writes a schema 48 Project file that Canvas upgrades on import.

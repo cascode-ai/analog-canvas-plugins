@@ -16,6 +16,23 @@ Use a numeric scale when the drawing has no mapped symbols with measurable
 pin spans. The report lists source and target coordinates, omitted shapes
 and verified connections. [Native conversion inputs and limits](docs/native-connectivity.md)
 
+Both `convert` and `native-convert` draw in the Razavi textbook style by
+default. A MOS transistor uses the three-terminal symbol with a dashed body
+line, including a body tied to a supply or ground. To hide the body lines on
+configured supply and ground nets, set `presentation.bulkVisibility` to
+`hide-power-ground` in a config file and pass it with `--config FILE`. The B
+connection stays in the netlist. [Settings](docs/配置参考.md)
+
+An unmapped standard cell, such as an inverter or a flip-flop, keeps its source
+artwork or a box with every pin. All instances of one OA master call one
+external subcircuit under the master's netlist name: the mapping's
+`externalName`, else its one CDF model name, else the cell name. Pins follow the
+CDF terminal order when it lists exactly the master's pins. Pass the PDK's
+standard-cell netlist with `--model-library FILE` to bind those subcircuits.
+Without it, Canvas names each missing body and writes no netlist. The Project
+keeps each instance's OA library, cell and view, which `reverse-bindings` reads
+back.
+
 Ported from [virtuoso-canvas](https://github.com/Lzy23321/virtuoso-canvas)
 v0.1.0 by 学物理的小李 (Lzy23321), whose converter, mapping tables and Virtuoso
 window this plugin keeps. Thank you. The port replaces its pinned Canvas
@@ -125,7 +142,7 @@ result and writes it at Canvas's current version.
    $cli prepare design.snapshot.json --out design-settings
    # edit design-settings/mappings.json, then keep the rules:
    $cli save-mappings design.snapshot.json --settings design-settings/mappings.json
-   $cli convert design.snapshot.json --out design --canvas-mcp /path/to/analog-canvas-mcp-server-0.17.127.tgz
+   $cli convert design.snapshot.json --out design --canvas-mcp /path/to/analog-canvas-mcp-server-0.17.130.tgz
    ```
 
 3. Import `design/project.icproj.json` in the Canvas editor.

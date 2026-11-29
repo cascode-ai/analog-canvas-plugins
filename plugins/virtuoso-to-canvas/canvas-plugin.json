@@ -1,7 +1,7 @@
 {
   "id": "virtuoso-to-canvas",
   "name": "Virtuoso to Canvas",
-  "description": "Converts a Cadence Virtuoso schematic into an Analog Canvas Project file.",
+  "description": "Converts a Cadence Virtuoso schematic into an Analog Canvas Project file, drawn by default in the Razavi textbook style.",
   "kind": "eda",
   "runsIn": "Cadence Virtuoso, with Node.js 24 and Python 3.9 on the host or on your own machine",
   "worksWith": {
