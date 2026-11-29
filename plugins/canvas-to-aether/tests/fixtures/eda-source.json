@@ -1,0 +1,1540 @@
+{
+  "schema": "analog-canvas-eda-source-v1",
+  "circuits": [
+    {
+      "cellName": "ota",
+      "galleryId": "ota",
+      "galleryName": "ota",
+      "galleryUrl": null,
+      "author": "fixture",
+      "sourceDocumentId": "document-main",
+      "instances": [
+        {
+          "id": "M1",
+          "reference": "M1",
+          "deviceClass": "mos",
+          "kind": "pmos",
+          "sourceTarget": "PMOS",
+          "sourceInvocationKind": "primitive",
+          "sourcePosition": {
+            "x": 490,
+            "y": 200
+          },
+          "sourceTransform": {
+            "rotation": 0,
+            "mirror": "none"
+          },
+          "nodes": [
+            {
+              "sourcePinName": "D",
+              "pinName": "D",
+              "netName": "Vout"
+            },
+            {
+              "sourcePinName": "G",
+              "pinName": "G",
+              "netName": "net1"
+            },
+            {
+              "sourcePinName": "S",
+              "pinName": "S",
+              "netName": "VDD"
+            },
+            {
+              "sourcePinName": "B",
+              "pinName": "B",
+              "netName": "VDD"
+            }
+          ],
+          "sourceParameters": {
+            "l": "150n",
+            "w": "1u"
+          },
+          "sourceLengthUnit": "m",
+          "sourceReviewedBinding": null,
+          "sourcePinPositions": {
+            "D": {
+              "x": 500,
+              "y": 220
+            },
+            "G": {
+              "x": 470,
+              "y": 200
+            },
+            "S": {
+              "x": 500,
+              "y": 180
+            },
+            "B": {
+              "x": 486,
+              "y": 200
+            }
+          }
+        },
+        {
+          "id": "M2",
+          "reference": "M2",
+          "deviceClass": "mos",
+          "kind": "pmos",
+          "sourceTarget": "PMOS",
+          "sourceInvocationKind": "primitive",
+          "sourcePosition": {
+            "x": 390,
+            "y": 200
+          },
+          "sourceTransform": {
+            "rotation": 0,
+            "mirror": "horizontal"
+          },
+          "nodes": [
+            {
+              "sourcePinName": "D",
+              "pinName": "D",
+              "netName": "net1"
+            },
+            {
+              "sourcePinName": "G",
+              "pinName": "G",
+              "netName": "net1"
+            },
+            {
+              "sourcePinName": "S",
+              "pinName": "S",
+              "netName": "VDD"
+            },
+            {
+              "sourcePinName": "B",
+              "pinName": "B",
+              "netName": "VDD"
+            }
+          ],
+          "sourceParameters": {
+            "l": "150n",
+            "w": "1u"
+          },
+          "sourceLengthUnit": "m",
+          "sourceReviewedBinding": null,
+          "sourcePinPositions": {
+            "D": {
+              "x": 380,
+              "y": 220
+            },
+            "G": {
+              "x": 410,
+              "y": 200
+            },
+            "S": {
+              "x": 380,
+              "y": 180
+            },
+            "B": {
+              "x": 394,
+              "y": 200
+            }
+          }
+        },
+        {
+          "id": "M3",
+          "reference": "M3",
+          "deviceClass": "mos",
+          "kind": "nmos",
+          "sourceTarget": "NMOS",
+          "sourceInvocationKind": "primitive",
+          "sourcePosition": {
+            "x": 370,
+            "y": 300
+          },
+          "sourceTransform": {
+            "rotation": 0,
+            "mirror": "none"
+          },
+          "nodes": [
+            {
+              "sourcePinName": "D",
+              "pinName": "D",
+              "netName": "net1"
+            },
+            {
+              "sourcePinName": "G",
+              "pinName": "G",
+              "netName": "Vin1"
+            },
+            {
+              "sourcePinName": "S",
+              "pinName": "S",
+              "netName": "net0"
+            },
+            {
+              "sourcePinName": "B",
+              "pinName": "B",
+              "netName": "VSS"
+            }
+          ],
+          "sourceParameters": {
+            "l": "150n",
+            "w": "1u"
+          },
+          "sourceLengthUnit": "m",
+          "sourceReviewedBinding": null,
+          "sourcePinPositions": {
+            "D": {
+              "x": 380,
+              "y": 280
+            },
+            "G": {
+              "x": 350,
+              "y": 300
+            },
+            "S": {
+              "x": 380,
+              "y": 320
+            },
+            "B": {
+              "x": 366,
+              "y": 300
+            }
+          }
+        },
+        {
+          "id": "M4",
+          "reference": "M4",
+          "deviceClass": "mos",
+          "kind": "nmos",
+          "sourceTarget": "NMOS",
+          "sourceInvocationKind": "primitive",
+          "sourcePosition": {
+            "x": 510,
+            "y": 300
+          },
+          "sourceTransform": {
+            "rotation": 0,
+            "mirror": "horizontal"
+          },
+          "nodes": [
+            {
+              "sourcePinName": "D",
+              "pinName": "D",
+              "netName": "Vout"
+            },
+            {
+              "sourcePinName": "G",
+              "pinName": "G",
+              "netName": "Vin2"
+            },
+            {
+              "sourcePinName": "S",
+              "pinName": "S",
+              "netName": "net0"
+            },
+            {
+              "sourcePinName": "B",
+              "pinName": "B",
+              "netName": "VSS"
+            }
+          ],
+          "sourceParameters": {
+            "l": "150n",
+            "w": "1u"
+          },
+          "sourceLengthUnit": "m",
+          "sourceReviewedBinding": null,
+          "sourcePinPositions": {
+            "D": {
+              "x": 500,
+              "y": 280
+            },
+            "G": {
+              "x": 530,
+              "y": 300
+            },
+            "S": {
+              "x": 500,
+              "y": 320
+            },
+            "B": {
+              "x": 514,
+              "y": 300
+            }
+          }
+        },
+        {
+          "id": "M5",
+          "reference": "M5",
+          "deviceClass": "mos",
+          "kind": "nmos",
+          "sourceTarget": "NMOS",
+          "sourceInvocationKind": "primitive",
+          "sourcePosition": {
+            "x": 430,
+            "y": 370
+          },
+          "sourceTransform": {
+            "rotation": 0,
+            "mirror": "none"
+          },
+          "nodes": [
+            {
+              "sourcePinName": "D",
+              "pinName": "D",
+              "netName": "net0"
+            },
+            {
+              "sourcePinName": "G",
+              "pinName": "G",
+              "netName": "Vb"
+            },
+            {
+              "sourcePinName": "S",
+              "pinName": "S",
+              "netName": "VSS"
+            },
+            {
+              "sourcePinName": "B",
+              "pinName": "B",
+              "netName": "VSS"
+            }
+          ],
+          "sourceParameters": {
+            "l": "150n",
+            "w": "1u"
+          },
+          "sourceLengthUnit": "m",
+          "sourceReviewedBinding": null,
+          "sourcePinPositions": {
+            "D": {
+              "x": 440,
+              "y": 350
+            },
+            "G": {
+              "x": 410,
+              "y": 370
+            },
+            "S": {
+              "x": 440,
+              "y": 390
+            },
+            "B": {
+              "x": 426,
+              "y": 370
+            }
+          }
+        }
+      ],
+      "ports": [
+        {
+          "name": "VSS",
+          "netName": "VSS",
+          "sourceDirection": "input",
+          "direction": "input"
+        },
+        {
+          "name": "Vin1",
+          "netName": "Vin1",
+          "sourceDirection": "passive",
+          "direction": "inout"
+        },
+        {
+          "name": "Vin2",
+          "netName": "Vin2",
+          "sourceDirection": "passive",
+          "direction": "inout"
+        },
+        {
+          "name": "Vout",
+          "netName": "Vout",
+          "sourceDirection": "passive",
+          "direction": "inout"
+        },
+        {
+          "name": "Vb",
+          "netName": "Vb",
+          "sourceDirection": "passive",
+          "direction": "inout"
+        }
+      ],
+      "nets": [
+        "VSS",
+        "Vin1",
+        "Vin2",
+        "Vb",
+        "VDD",
+        "net0",
+        "net1",
+        "Vout"
+      ],
+      "sourceGeometry": {
+        "coordinateSystem": "Analog Canvas source coordinates (x right, y down)",
+        "bounds": {
+          "minX": 340,
+          "minY": 160,
+          "maxX": 540,
+          "maxY": 400
+        },
+        "portOccurrences": [
+          {
+            "occurrenceId": "P1",
+            "name": "Vin1",
+            "netName": "Vin1",
+            "direction": "inout",
+            "sourceSymbolId": "port",
+            "sourcePosition": {
+              "x": 340,
+              "y": 300
+            },
+            "sourceTransform": {
+              "rotation": 0,
+              "mirror": "none"
+            },
+            "synthesized": false
+          },
+          {
+            "occurrenceId": "P2",
+            "name": "Vin2",
+            "netName": "Vin2",
+            "direction": "inout",
+            "sourceSymbolId": "port",
+            "sourcePosition": {
+              "x": 540,
+              "y": 300
+            },
+            "sourceTransform": {
+              "rotation": 0,
+              "mirror": "horizontal"
+            },
+            "synthesized": false
+          },
+          {
+            "occurrenceId": "P3",
+            "name": "Vout",
+            "netName": "Vout",
+            "direction": "inout",
+            "sourceSymbolId": "port",
+            "sourcePosition": {
+              "x": 530,
+              "y": 250
+            },
+            "sourceTransform": {
+              "rotation": 0,
+              "mirror": "horizontal"
+            },
+            "synthesized": false
+          },
+          {
+            "occurrenceId": "P4",
+            "name": "Vb",
+            "netName": "Vb",
+            "direction": "inout",
+            "sourceSymbolId": "port",
+            "sourcePosition": {
+              "x": 400,
+              "y": 370
+            },
+            "sourceTransform": {
+              "rotation": 0,
+              "mirror": "none"
+            },
+            "synthesized": false
+          },
+          {
+            "occurrenceId": "GND1",
+            "name": "VSS",
+            "netName": "VSS",
+            "direction": "input",
+            "sourceSymbolId": "port",
+            "sourcePosition": {
+              "x": 440,
+              "y": 400
+            },
+            "sourceTransform": {
+              "rotation": 0,
+              "mirror": "none"
+            },
+            "synthesized": false
+          }
+        ],
+        "internalNetMarkers": [],
+        "omittedResidualMarkers": [],
+        "logicalOnlyPorts": [],
+        "routes": [
+          {
+            "id": "route-vdd1-rail-a-1",
+            "netName": "VDD",
+            "presentation": "power-rail",
+            "start": {
+              "kind": "junction",
+              "junctionId": "junction-vdd1-start",
+              "sourcePoint": {
+                "x": 370,
+                "y": 160
+              }
+            },
+            "steps": [
+              {
+                "kind": "junction",
+                "junctionId": "junction-ui-1",
+                "sourcePoint": {
+                  "x": 380,
+                  "y": 160
+                }
+              }
+            ]
+          },
+          {
+            "id": "route-vdd1-rail-b-1-a-3",
+            "netName": "VDD",
+            "presentation": "power-rail",
+            "start": {
+              "kind": "junction",
+              "junctionId": "junction-ui-1",
+              "sourcePoint": {
+                "x": 380,
+                "y": 160
+              }
+            },
+            "steps": [
+              {
+                "kind": "junction",
+                "junctionId": "junction-ui-3",
+                "sourcePoint": {
+                  "x": 500,
+                  "y": 160
+                }
+              }
+            ]
+          },
+          {
+            "id": "route-vdd1-rail-b-1-b-3",
+            "netName": "VDD",
+            "presentation": "power-rail",
+            "start": {
+              "kind": "junction",
+              "junctionId": "junction-ui-3",
+              "sourcePoint": {
+                "x": 500,
+                "y": 160
+              }
+            },
+            "steps": [
+              {
+                "kind": "junction",
+                "junctionId": "junction-vdd1-end",
+                "sourcePoint": {
+                  "x": 510,
+                  "y": 160
+                }
+              }
+            ]
+          },
+          {
+            "id": "route-ui-2",
+            "netName": "VDD",
+            "presentation": "signal",
+            "start": {
+              "kind": "terminal",
+              "instanceId": "M2",
+              "pinName": "S",
+              "sourcePoint": {
+                "x": 380,
+                "y": 180
+              }
+            },
+            "steps": [
+              {
+                "kind": "junction",
+                "junctionId": "junction-ui-1",
+                "sourcePoint": {
+                  "x": 380,
+                  "y": 160
+                }
+              }
+            ]
+          },
+          {
+            "id": "route-ui-4",
+            "netName": "VDD",
+            "presentation": "signal",
+            "start": {
+              "kind": "terminal",
+              "instanceId": "M1",
+              "pinName": "S",
+              "sourcePoint": {
+                "x": 500,
+                "y": 180
+              }
+            },
+            "steps": [
+              {
+                "kind": "junction",
+                "junctionId": "junction-ui-3",
+                "sourcePoint": {
+                  "x": 500,
+                  "y": 160
+                }
+              }
+            ]
+          },
+          {
+            "id": "route-ui-7-a-12",
+            "netName": "net1",
+            "presentation": "signal",
+            "start": {
+              "kind": "terminal",
+              "instanceId": "M2",
+              "pinName": "D",
+              "sourcePoint": {
+                "x": 380,
+                "y": 220
+              }
+            },
+            "steps": [
+              {
+                "kind": "junction",
+                "junctionId": "junction-ui-12",
+                "sourcePoint": {
+                  "x": 380,
+                  "y": 240
+                }
+              }
+            ]
+          },
+          {
+            "id": "route-ui-7-b-12",
+            "netName": "net1",
+            "presentation": "signal",
+            "start": {
+              "kind": "junction",
+              "junctionId": "junction-ui-12",
+              "sourcePoint": {
+                "x": 380,
+                "y": 240
+              }
+            },
+            "steps": [
+              {
+                "kind": "terminal",
+                "instanceId": "M3",
+                "pinName": "D",
+                "sourcePoint": {
+                  "x": 380,
+                  "y": 280
+                }
+              }
+            ]
+          },
+          {
+            "id": "route-ui-8-a-18",
+            "netName": "Vout",
+            "presentation": "signal",
+            "start": {
+              "kind": "terminal",
+              "instanceId": "M4",
+              "pinName": "D",
+              "sourcePoint": {
+                "x": 500,
+                "y": 280
+              }
+            },
+            "steps": [
+              {
+                "kind": "junction",
+                "junctionId": "junction-ui-18",
+                "sourcePoint": {
+                  "x": 500,
+                  "y": 250
+                }
+              }
+            ]
+          },
+          {
+            "id": "route-ui-8-b-18",
+            "netName": "Vout",
+            "presentation": "signal",
+            "start": {
+              "kind": "junction",
+              "junctionId": "junction-ui-18",
+              "sourcePoint": {
+                "x": 500,
+                "y": 250
+              }
+            },
+            "steps": [
+              {
+                "kind": "terminal",
+                "instanceId": "M1",
+                "pinName": "D",
+                "sourcePoint": {
+                  "x": 500,
+                  "y": 220
+                }
+              }
+            ]
+          },
+          {
+            "id": "route-ui-9-a-13",
+            "netName": "net1",
+            "presentation": "signal",
+            "start": {
+              "kind": "terminal",
+              "instanceId": "M2",
+              "pinName": "G",
+              "sourcePoint": {
+                "x": 410,
+                "y": 200
+              }
+            },
+            "steps": [
+              {
+                "kind": "junction",
+                "junctionId": "junction-ui-13",
+                "sourcePoint": {
+                  "x": 430,
+                  "y": 200
+                }
+              }
+            ]
+          },
+          {
+            "id": "route-ui-9-b-13",
+            "netName": "net1",
+            "presentation": "signal",
+            "start": {
+              "kind": "junction",
+              "junctionId": "junction-ui-13",
+              "sourcePoint": {
+                "x": 430,
+                "y": 200
+              }
+            },
+            "steps": [
+              {
+                "kind": "terminal",
+                "instanceId": "M1",
+                "pinName": "G",
+                "sourcePoint": {
+                  "x": 470,
+                  "y": 200
+                }
+              }
+            ]
+          },
+          {
+            "id": "route-ui-14",
+            "netName": "net1",
+            "presentation": "signal",
+            "start": {
+              "kind": "junction",
+              "junctionId": "junction-ui-12",
+              "sourcePoint": {
+                "x": 380,
+                "y": 240
+              }
+            },
+            "steps": [
+              {
+                "kind": "bend",
+                "bendId": "route-bend-2c77578d26288638",
+                "position": {
+                  "x": 430,
+                  "y": 240
+                }
+              },
+              {
+                "kind": "junction",
+                "junctionId": "junction-ui-13",
+                "sourcePoint": {
+                  "x": 430,
+                  "y": 200
+                }
+              }
+            ]
+          },
+          {
+            "id": "route-ui-15-a-16",
+            "netName": "net0",
+            "presentation": "signal",
+            "start": {
+              "kind": "terminal",
+              "instanceId": "M3",
+              "pinName": "S",
+              "sourcePoint": {
+                "x": 380,
+                "y": 320
+              }
+            },
+            "steps": [
+              {
+                "kind": "bend",
+                "bendId": "route-bend-d688db042a43c802",
+                "position": {
+                  "x": 380,
+                  "y": 330
+                }
+              },
+              {
+                "kind": "junction",
+                "junctionId": "junction-ui-16",
+                "sourcePoint": {
+                  "x": 440,
+                  "y": 330
+                }
+              }
+            ]
+          },
+          {
+            "id": "route-ui-15-b-16",
+            "netName": "net0",
+            "presentation": "signal",
+            "start": {
+              "kind": "junction",
+              "junctionId": "junction-ui-16",
+              "sourcePoint": {
+                "x": 440,
+                "y": 330
+              }
+            },
+            "steps": [
+              {
+                "kind": "bend",
+                "bendId": "route-bend-4c44278a57748e05",
+                "position": {
+                  "x": 500,
+                  "y": 330
+                }
+              },
+              {
+                "kind": "terminal",
+                "instanceId": "M4",
+                "pinName": "S",
+                "sourcePoint": {
+                  "x": 500,
+                  "y": 320
+                }
+              }
+            ]
+          },
+          {
+            "id": "route-ui-17",
+            "netName": "net0",
+            "presentation": "signal",
+            "start": {
+              "kind": "junction",
+              "junctionId": "junction-ui-16",
+              "sourcePoint": {
+                "x": 440,
+                "y": 330
+              }
+            },
+            "steps": [
+              {
+                "kind": "terminal",
+                "instanceId": "M5",
+                "pinName": "D",
+                "sourcePoint": {
+                  "x": 440,
+                  "y": 350
+                }
+              }
+            ]
+          },
+          {
+            "id": "route-ui-19",
+            "netName": "Vout",
+            "presentation": "signal",
+            "start": {
+              "kind": "junction",
+              "junctionId": "junction-ui-18",
+              "sourcePoint": {
+                "x": 500,
+                "y": 250
+              }
+            },
+            "steps": [
+              {
+                "kind": "terminal",
+                "instanceId": "P3",
+                "pinName": "P",
+                "sourcePoint": {
+                  "x": 530,
+                  "y": 250
+                }
+              }
+            ]
+          },
+          {
+            "id": "route-example-p1-lead",
+            "netName": "Vin1",
+            "presentation": "signal",
+            "start": {
+              "kind": "terminal",
+              "instanceId": "P1",
+              "pinName": "P",
+              "sourcePoint": {
+                "x": 340,
+                "y": 300
+              }
+            },
+            "steps": [
+              {
+                "kind": "terminal",
+                "instanceId": "M3",
+                "pinName": "G",
+                "sourcePoint": {
+                  "x": 350,
+                  "y": 300
+                }
+              }
+            ]
+          },
+          {
+            "id": "route-example-p2-lead",
+            "netName": "Vin2",
+            "presentation": "signal",
+            "start": {
+              "kind": "terminal",
+              "instanceId": "P2",
+              "pinName": "P",
+              "sourcePoint": {
+                "x": 540,
+                "y": 300
+              }
+            },
+            "steps": [
+              {
+                "kind": "terminal",
+                "instanceId": "M4",
+                "pinName": "G",
+                "sourcePoint": {
+                  "x": 530,
+                  "y": 300
+                }
+              }
+            ]
+          },
+          {
+            "id": "route-example-p4-lead",
+            "netName": "Vb",
+            "presentation": "signal",
+            "start": {
+              "kind": "terminal",
+              "instanceId": "P4",
+              "pinName": "P",
+              "sourcePoint": {
+                "x": 400,
+                "y": 370
+              }
+            },
+            "steps": [
+              {
+                "kind": "terminal",
+                "instanceId": "M5",
+                "pinName": "G",
+                "sourcePoint": {
+                  "x": 410,
+                  "y": 370
+                }
+              }
+            ]
+          }
+        ],
+        "contacts": [],
+        "junctions": [
+          {
+            "id": "junction-vdd1-start",
+            "netName": "VDD",
+            "sourcePosition": {
+              "x": 370,
+              "y": 160
+            },
+            "role": "route-anchor"
+          },
+          {
+            "id": "junction-vdd1-end",
+            "netName": "VDD",
+            "sourcePosition": {
+              "x": 510,
+              "y": 160
+            },
+            "role": "route-anchor"
+          },
+          {
+            "id": "junction-ui-1",
+            "netName": "VDD",
+            "sourcePosition": {
+              "x": 380,
+              "y": 160
+            },
+            "role": "branch"
+          },
+          {
+            "id": "junction-ui-3",
+            "netName": "VDD",
+            "sourcePosition": {
+              "x": 500,
+              "y": 160
+            },
+            "role": "branch"
+          },
+          {
+            "id": "junction-ui-12",
+            "netName": "net1",
+            "sourcePosition": {
+              "x": 380,
+              "y": 240
+            },
+            "role": "branch"
+          },
+          {
+            "id": "junction-ui-13",
+            "netName": "net1",
+            "sourcePosition": {
+              "x": 430,
+              "y": 200
+            },
+            "role": "branch"
+          },
+          {
+            "id": "junction-ui-16",
+            "netName": "net0",
+            "sourcePosition": {
+              "x": 440,
+              "y": 330
+            },
+            "role": "branch"
+          },
+          {
+            "id": "junction-ui-18",
+            "netName": "Vout",
+            "sourcePosition": {
+              "x": 500,
+              "y": 250
+            },
+            "role": "branch"
+          }
+        ],
+        "annotationStubs": [],
+        "suppressedBoundPortAnnotations": [
+          {
+            "annotationId": "instance-label-P1",
+            "anchoredPortInstanceId": "P1",
+            "sourceSymbolId": "port",
+            "name": "Vin1",
+            "netName": "Vin1"
+          },
+          {
+            "annotationId": "instance-label-P2",
+            "anchoredPortInstanceId": "P2",
+            "sourceSymbolId": "port",
+            "name": "Vin2",
+            "netName": "Vin2"
+          },
+          {
+            "annotationId": "instance-label-P3",
+            "anchoredPortInstanceId": "P3",
+            "sourceSymbolId": "port",
+            "name": "Vout",
+            "netName": "Vout"
+          },
+          {
+            "annotationId": "instance-label-P4",
+            "anchoredPortInstanceId": "P4",
+            "sourceSymbolId": "port",
+            "name": "Vb",
+            "netName": "Vb"
+          }
+        ],
+        "localBulkLabels": [
+          {
+            "reference": "M3",
+            "pinName": "B",
+            "name": "VSS",
+            "netName": "VSS",
+            "direction": "input"
+          },
+          {
+            "reference": "M4",
+            "pinName": "B",
+            "name": "VSS",
+            "netName": "VSS",
+            "direction": "input"
+          }
+        ],
+        "localBulkShorts": [
+          {
+            "reference": "M5",
+            "bulkPinName": "B",
+            "sourcePinName": "S",
+            "netName": "VSS"
+          }
+        ],
+        "logicalOnlyGroups": 0,
+        "sourceRouteCount": 19,
+        "retainedRouteCount": 19,
+        "targetDeviceCount": 5
+      },
+      "omittedResidualNets": [],
+      "extractionDiagnostics": [
+        {
+          "code": "GENERATED_NET_NAME",
+          "severity": "info",
+          "documentId": "document-main",
+          "objectIds": [
+            "net-ui-15"
+          ],
+          "primary": {
+            "documentId": "document-main",
+            "hierarchyPath": [],
+            "kind": "net",
+            "objectId": "net-ui-15"
+          },
+          "message": "Unnamed logical Net net-ui-15 exports as net0"
+        },
+        {
+          "code": "GENERATED_NET_NAME",
+          "severity": "info",
+          "documentId": "document-main",
+          "objectIds": [
+            "net-ui-7"
+          ],
+          "primary": {
+            "documentId": "document-main",
+            "hierarchyPath": [],
+            "kind": "net",
+            "objectId": "net-ui-7"
+          },
+          "message": "Unnamed logical Net net-ui-7 exports as net1"
+        },
+        {
+          "code": "GENERIC_MOS_MODEL",
+          "severity": "info",
+          "documentId": "document-main",
+          "objectIds": [
+            "M3",
+            "M4",
+            "M5",
+            "M1",
+            "M2"
+          ],
+          "primary": {
+            "documentId": "document-main",
+            "hierarchyPath": [],
+            "kind": "instance",
+            "objectId": "M3"
+          },
+          "message": "M3, M4 and M5 name NMOS and M1 and M2 name PMOS, which the netlist defines with stand-in models, BSIM4 with its defaults rather than any real device, so it reads back and runs in ngspice and Spectre; set a model for a real device before simulating"
+        }
+      ],
+      "validation": {
+        "electricalAuthority": "Analog Canvas canonical SPICE IR",
+        "allTargetDevicePinsResolveToNets": true,
+        "sourceSubcircuitsExpandedExplicitly": false,
+        "allInstancePinsResolveToNets": true,
+        "allPortsResolveToNets": true,
+        "unconnectedEditorResidualNetsOmitted": []
+      }
+    },
+    {
+      "cellName": "rlc",
+      "galleryId": "rlc",
+      "galleryName": "rlc",
+      "galleryUrl": null,
+      "author": "fixture",
+      "sourceDocumentId": "cell-rlc-filter",
+      "instances": [
+        {
+          "id": "C1",
+          "reference": "C1",
+          "deviceClass": "capacitor",
+          "sourceTarget": null,
+          "sourceInvocationKind": "primitive",
+          "sourcePosition": {
+            "x": 480,
+            "y": 240
+          },
+          "sourceTransform": {
+            "rotation": 0,
+            "mirror": "none"
+          },
+          "nodes": [
+            {
+              "sourcePinName": "1",
+              "pinName": "P",
+              "netName": "out"
+            },
+            {
+              "sourcePinName": "2",
+              "pinName": "N",
+              "netName": "VSS"
+            }
+          ],
+          "sourceParameters": {
+            "value": "100n"
+          },
+          "sourceLengthUnit": "m",
+          "sourceReviewedBinding": null,
+          "sourcePinPositions": {
+            "P": {
+              "x": 480,
+              "y": 220
+            },
+            "N": {
+              "x": 480,
+              "y": 260
+            }
+          }
+        },
+        {
+          "id": "L1",
+          "reference": "L1",
+          "deviceClass": "inductor",
+          "sourceTarget": null,
+          "sourceInvocationKind": "primitive",
+          "sourcePosition": {
+            "x": 380,
+            "y": 180
+          },
+          "sourceTransform": {
+            "rotation": 270,
+            "mirror": "none"
+          },
+          "nodes": [
+            {
+              "sourcePinName": "1",
+              "pinName": "P",
+              "netName": "mid"
+            },
+            {
+              "sourcePinName": "2",
+              "pinName": "N",
+              "netName": "out"
+            }
+          ],
+          "sourceParameters": {
+            "value": "10m"
+          },
+          "sourceLengthUnit": "m",
+          "sourceReviewedBinding": null,
+          "sourcePinPositions": {
+            "P": {
+              "x": 360,
+              "y": 180
+            },
+            "N": {
+              "x": 400,
+              "y": 180
+            }
+          }
+        },
+        {
+          "id": "R1",
+          "reference": "R1",
+          "deviceClass": "resistor",
+          "sourceTarget": null,
+          "sourceInvocationKind": "primitive",
+          "sourcePosition": {
+            "x": 270,
+            "y": 180
+          },
+          "sourceTransform": {
+            "rotation": 270,
+            "mirror": "none"
+          },
+          "nodes": [
+            {
+              "sourcePinName": "1",
+              "pinName": "P",
+              "netName": "in"
+            },
+            {
+              "sourcePinName": "2",
+              "pinName": "N",
+              "netName": "mid"
+            }
+          ],
+          "sourceParameters": {
+            "value": "200"
+          },
+          "sourceLengthUnit": "m",
+          "sourceReviewedBinding": null,
+          "sourcePinPositions": {
+            "P": {
+              "x": 250,
+              "y": 180
+            },
+            "N": {
+              "x": 290,
+              "y": 180
+            }
+          }
+        },
+        {
+          "id": "V1",
+          "reference": "V1",
+          "deviceClass": "voltage-source",
+          "sourceTarget": null,
+          "sourceInvocationKind": "primitive",
+          "sourcePosition": {
+            "x": 170,
+            "y": 240
+          },
+          "sourceTransform": {
+            "rotation": 0,
+            "mirror": "none"
+          },
+          "nodes": [
+            {
+              "sourcePinName": "+",
+              "pinName": "P",
+              "netName": "in"
+            },
+            {
+              "sourcePinName": "-",
+              "pinName": "N",
+              "netName": "VSS"
+            }
+          ],
+          "sourceParameters": {
+            "acMagnitude": "1",
+            "dc": "0",
+            "waveform": "dc"
+          },
+          "sourceLengthUnit": "m",
+          "sourceReviewedBinding": null,
+          "sourcePinPositions": {
+            "P": {
+              "x": 170,
+              "y": 220
+            },
+            "N": {
+              "x": 170,
+              "y": 260
+            }
+          }
+        }
+      ],
+      "ports": [
+        {
+          "name": "VSS",
+          "netName": "VSS",
+          "sourceDirection": "generated-supply",
+          "direction": "inout"
+        }
+      ],
+      "nets": [
+        "mid",
+        "out",
+        "in",
+        "VSS"
+      ],
+      "sourceGeometry": {
+        "coordinateSystem": "Analog Canvas source coordinates (x right, y down)",
+        "bounds": {
+          "minX": 170,
+          "minY": 180,
+          "maxX": 480,
+          "maxY": 300
+        },
+        "portOccurrences": [
+          {
+            "occurrenceId": "GND1",
+            "name": "VSS",
+            "netName": "VSS",
+            "direction": "inout",
+            "sourceSymbolId": "ground",
+            "sourcePosition": {
+              "x": 170,
+              "y": 290
+            },
+            "sourceTransform": {
+              "rotation": 0,
+              "mirror": "none"
+            },
+            "synthesized": false
+          },
+          {
+            "occurrenceId": "GND2",
+            "name": "VSS",
+            "netName": "VSS",
+            "direction": "inout",
+            "sourceSymbolId": "ground",
+            "sourcePosition": {
+              "x": 480,
+              "y": 290
+            },
+            "sourceTransform": {
+              "rotation": 0,
+              "mirror": "none"
+            },
+            "synthesized": false
+          }
+        ],
+        "internalNetMarkers": [],
+        "omittedResidualMarkers": [],
+        "logicalOnlyPorts": [],
+        "routes": [
+          {
+            "id": "wire-28",
+            "netName": "in",
+            "presentation": "signal",
+            "start": {
+              "kind": "terminal",
+              "instanceId": "V1",
+              "pinName": "+",
+              "sourcePoint": {
+                "x": 170,
+                "y": 220
+              }
+            },
+            "steps": [
+              {
+                "kind": "bend",
+                "bendId": "route-bend-c9c862951504dedf",
+                "position": {
+                  "x": 170,
+                  "y": 180
+                }
+              },
+              {
+                "kind": "terminal",
+                "instanceId": "R1",
+                "pinName": "1",
+                "sourcePoint": {
+                  "x": 250,
+                  "y": 180
+                }
+              }
+            ]
+          },
+          {
+            "id": "wire-30",
+            "netName": "mid",
+            "presentation": "signal",
+            "start": {
+              "kind": "terminal",
+              "instanceId": "R1",
+              "pinName": "2",
+              "sourcePoint": {
+                "x": 290,
+                "y": 180
+              }
+            },
+            "steps": [
+              {
+                "kind": "terminal",
+                "instanceId": "L1",
+                "pinName": "1",
+                "sourcePoint": {
+                  "x": 360,
+                  "y": 180
+                }
+              }
+            ]
+          },
+          {
+            "id": "wire-32",
+            "netName": "out",
+            "presentation": "signal",
+            "start": {
+              "kind": "terminal",
+              "instanceId": "L1",
+              "pinName": "2",
+              "sourcePoint": {
+                "x": 400,
+                "y": 180
+              }
+            },
+            "steps": [
+              {
+                "kind": "bend",
+                "bendId": "route-bend-aaa7fd3b2551945c",
+                "position": {
+                  "x": 480,
+                  "y": 180
+                }
+              },
+              {
+                "kind": "terminal",
+                "instanceId": "C1",
+                "pinName": "1",
+                "sourcePoint": {
+                  "x": 480,
+                  "y": 220
+                }
+              }
+            ]
+          },
+          {
+            "id": "wire-35",
+            "netName": "VSS",
+            "presentation": "signal",
+            "start": {
+              "kind": "terminal",
+              "instanceId": "V1",
+              "pinName": "-",
+              "sourcePoint": {
+                "x": 170,
+                "y": 260
+              }
+            },
+            "steps": [
+              {
+                "kind": "terminal",
+                "instanceId": "GND1",
+                "pinName": "0",
+                "sourcePoint": {
+                  "x": 170,
+                  "y": 290
+                }
+              }
+            ]
+          },
+          {
+            "id": "wire-38",
+            "netName": "VSS",
+            "presentation": "signal",
+            "start": {
+              "kind": "terminal",
+              "instanceId": "C1",
+              "pinName": "2",
+              "sourcePoint": {
+                "x": 480,
+                "y": 260
+              }
+            },
+            "steps": [
+              {
+                "kind": "terminal",
+                "instanceId": "GND2",
+                "pinName": "0",
+                "sourcePoint": {
+                  "x": 480,
+                  "y": 290
+                }
+              }
+            ]
+          }
+        ],
+        "contacts": [],
+        "junctions": [],
+        "annotationStubs": [],
+        "suppressedBoundPortAnnotations": [],
+        "localBulkLabels": [],
+        "localBulkShorts": [],
+        "logicalOnlyGroups": 0,
+        "sourceRouteCount": 5,
+        "retainedRouteCount": 5,
+        "targetDeviceCount": 4
+      },
+      "omittedResidualNets": [],
+      "extractionDiagnostics": [],
+      "validation": {
+        "electricalAuthority": "Analog Canvas canonical SPICE IR",
+        "allTargetDevicePinsResolveToNets": true,
+        "sourceSubcircuitsExpandedExplicitly": false,
+        "allInstancePinsResolveToNets": true,
+        "allPortsResolveToNets": true,
+        "unconnectedEditorResidualNetsOmitted": []
+      }
+    }
+  ],
+  "rejected": []
+}

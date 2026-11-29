@@ -1,0 +1,21 @@
+{
+  "schema": "virtuoso-bridge-process-map-v1",
+  "gridUnit": 0.0625,
+  "processes": {
+    "demo": {
+      "outputLibrary": "demo_import",
+      "devices": {
+        "resistor": {
+          "library": "demo_pdk", "cell": "res", "view": "symbol",
+          "pinOffsets": {"P": [0, 20], "N": [0, -20]},
+          "parameterMap": {"value": "r"}
+        },
+        "voltage-source": {
+          "library": "demo_pdk", "cell": "vdc", "view": "symbol",
+          "pinOffsets": {"P": [0, 20], "N": [0, -20]},
+          "parameterMap": {"dc": "dc", "waveform": "waveform"}
+        }
+      }
+    }
+  }
+}
