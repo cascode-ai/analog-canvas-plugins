@@ -41,6 +41,7 @@ import {
   defaultPresentation,
 } from "../../virtuoso-import/adapter/index.js";
 import { checkWithCanvas } from "../../virtuoso-import/adapter/canvas-check.js";
+import {readReverseBindings,checkBridgeDeviceKeys} from "../../virtuoso-import/adapter/reverse-bindings.js";
 import { resolveCanvasMcp, type CanvasMcp } from "../../canvas-local/index.js";
 
 // The compiled CLI is dist/packages/cli/src/main.js; installed resources live at root.
@@ -232,6 +233,7 @@ const help = `Offline Virtuoso to Analog Canvas converter (no Bridge or LLM)
   check PROJECT.icproj.json --out NEW_DIRECTORY [--report REPORT.json] [--canvas-mcp PATH]
   native-connectivity PROJECT.icproj.json --settings PLAN.json --out NEW_DIRECTORY [--canvas-mcp PATH]
   bind-child PARENT.icproj.json --child CHILD.icproj.json --settings BINDING.json --out NEW_DIRECTORY [--canvas-mcp PATH]
+  reverse-bindings PROJECT.icproj.json --out NEW_DIRECTORY [--eda-source SOURCE.json]
   native-evidence SNAPSHOT --out NEW_DIRECTORY
   native-convert SNAPSHOT --out NEW_DIRECTORY [--mappings FILE] [--config FILE] [--scale NUMBER|auto] [--model-library FILE] [--canvas-mcp PATH]
   config [FILE]
@@ -286,6 +288,7 @@ const allowed: Record<string, string[]> = {
   "native-connectivity": ["settings", "out", "canvas-mcp"],
   "native-evidence": ["out"],
   "bind-child": ["child","settings","out","canvas-mcp"],
+  "reverse-bindings": ["out","eda-source"],
   "native-convert": ["out","mappings","scale","config","canvas-mcp","model-library"],
   catalog: [],
   defaults: [],
@@ -378,6 +381,17 @@ async function main() {
       return;
     }
     if (!input) throw new BackendError("ARGUMENT_ERROR", "Input path required");
+    if (command === "reverse-bindings") {
+      const out=required("out"), report=readReverseBindings(await json(input),catalog);
+      const bridge=typeof flags["eda-source"]==="string"?checkBridgeDeviceKeys(report,await json(flags["eda-source"])):undefined;
+      const count=(key:"resolved"|"unresolved"|"deleted")=>report.documents.reduce((sum,d)=>sum+d[key].length,0);
+      const result={documents:report.documents.length,resolved:count("resolved"),unresolved:count("unresolved"),
+        deleted:count("deleted"),orphanedDocuments:report.orphanedDocuments.length};
+      await bundle(out,{"reverse-bindings.json":encode({...report,bridge})});
+      const status=result.unresolved||result.deleted||result.orphanedDocuments||bridge?.deviceKeysCompatible===false?"success_with_warnings":"success";
+      process.stdout.write(encode({ok:true,status,output:path.resolve(out),result}));
+      return;
+    }
     if (command === "bind-child") {
       if (!canvas) throw new BackendError("CANVAS_MCP_REQUIRED", "bind-child needs a local Canvas MCP");
       const out=required("out");

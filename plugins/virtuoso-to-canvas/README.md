@@ -21,6 +21,16 @@ v0.1.0 by 学物理的小李 (Lzy23321), whose converter, mapping tables and Vir
 window this plugin keeps. Thank you. The port replaces its pinned Canvas
 checkout with a released Canvas MCP. MIT licensed; see [LICENSE](LICENSE).
 
+## Read the original Virtuoso master after editing
+
+```sh
+node dist/packages/cli/src/main.js reverse-bindings edited.icproj.json --out bindings
+```
+
+`bindings/reverse-bindings.json` lists each current instance by Cell ID and instance ID. A resolved entry gives the original OA library, cell, view, scalar member and pin aliases beside the current Canvas reference, placement, parameters and electrical target. The command checks the embedded Cell snapshot checksum and compares the saved identity to the live Project. Added parts require a new mapping. Removed parts are listed separately. Replacing a symbol or target, renaming an external declaration or changing a port marker's direction invalidates its previous mapping.
+
+Pass `--eda-source source.json` when you have an `analog-canvas-eda-source-v1` projection of the same Cell. The optional `bridge` result checks whether each projected Bridge device key can select one OA master and pin map across the included Cells. The current Bridge chooses MOS targets by kind and other devices by class. Read its `conflicts` and `unresolved` lists before preparing a native import. The target PDK still supplies its pin offsets and parameter mapping. Canvas MCP 0.17.128 and 0.17.129 support Project export; obtaining the separate EDA projection requires an exporter that implements that format.
+
 ## Install
 
 The release archive `virtuoso-to-canvas-<version>.zip` carries everything the
