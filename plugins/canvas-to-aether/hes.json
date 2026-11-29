@@ -88,8 +88,7 @@
       ],
       "models": [
         "NMOS",
-        "nch_ulvt_mac",
-        "sky130_fd_pr__nfet_01v8"
+        "nch_ulvt_mac"
       ]
     },
     "pmos": {
@@ -177,8 +176,7 @@
       ],
       "models": [
         "PMOS",
-        "pch_ulvt_mac",
-        "sky130_fd_pr__pfet_01v8"
+        "pch_ulvt_mac"
       ]
     },
     "resistor": {

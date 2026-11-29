@@ -4,7 +4,13 @@ Convert a Canvas Cell into an Aether schematic. The workstation prepares a JSON 
 
 ## Install
 
-For this draft, use this folder from the plugin checkout. The registry packages the same entry points in the release ZIP. Extract the entire `canvas-to-aether` folder and run the commands below from it. The converter uses the Python 3.9+ standard library. Preparing from a saved eda-source file works offline.
+Download `canvas-to-aether-<version>.zip` and `SHA256SUMS.txt` from the same release, check the digest, and copy the verified ZIP to the workstation and the licensed Aether host. The ZIP creates a `canvas-to-aether` folder; run the commands below from it. The converter uses only the Python 3.9+ standard library, so preparing from a saved eda-source file works offline.
+
+```sh
+sha256sum -c SHA256SUMS.txt
+python3 -m zipfile -e canvas-to-aether-0.1.0-rc.1.zip .
+cd canvas-to-aether
+```
 
 To open a Project directly, use Node.js 24 and a Canvas MCP release advertising `eda-source 1` in its `interfaces.json`. Set `CANVAS_MCP` to its extracted `package/bin/analog-canvas-mcp.mjs` and `ANALOG_CANVAS_HEADLESS` to the matching released headless bundle.
 
@@ -36,7 +42,7 @@ Read `journal.jsonl` in the results directory for each save and readback. Only a
 
 ## Configure a PDK
 
-Copy [hes.json](hes.json), edit it, and pass `--profile process.json` to `prepare.py`. People and agents use the same JSON. Re-run preparation with a new output after filling a missing mapping. The program reports the Cell and device reference for unsupported devices, pins and parameter values.
+Copy [hes.json](hes.json), edit it, and pass `--profile process.json` to `prepare.py`. People and agents use the same JSON. Re-run preparation with a new output after filling a missing mapping. The program reports the Cell and device reference for unsupported devices, pins and parameter values. The supplied `hes.json` accepts only HES model names, so a design that names another PDK's models, such as SKY130, stops at preparation until your profile maps them.
 
 | Field | Meaning |
 | --- | --- |

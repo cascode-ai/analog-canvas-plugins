@@ -21,6 +21,17 @@ class ProfileAndBatchTest(unittest.TestCase):
     def plan(self):
         return prepare(self.source, self.profile, "converted")
 
+    def test_other_pdk_model_needs_an_explicit_mapping(self):
+        item = next(i for i in self.source["circuits"][0]["instances"] if i["reference"] == "M5")
+        item["sourceTarget"] = "sky130_fd_pr__nfet_01v8"
+        with self.assertRaisesRegex(ValueError, "M5: missing device mapping for nmos sky130_fd_pr__nfet_01v8"):
+            self.plan()
+        explicit = copy.deepcopy(self.profile["devices"]["nmos"])
+        del explicit["models"]
+        self.profile["devices"]["nmos:sky130_fd_pr__nfet_01v8"] = explicit
+        mapped = next(i for i in self.plan()["circuits"][0]["instances"] if i["reference"] == "M5")
+        self.assertEqual(mapped["targetCell"], "n_mos_a")
+
     def test_custom_model_param_and_bulk_contacts(self):
         dev = self.profile["devices"]["nmos"]
         custom = copy.deepcopy(dev)
