@@ -16,10 +16,16 @@
 //   node scripts/registry.mjs --report   from dist/weekly.json: health issues, the
 //                                        upgrade pull request and the index with
 //                                        each plugin's status (weekly CI, after --weekly)
+//   node scripts/registry.mjs --snapshot <file>
+//                                        save, with GITHUB_TOKEN, what --check and
+//                                        --weekly read from GitHub; with
+//                                        REGISTRY_GITHUB_SNAPSHOT=<file> they read
+//                                        it instead (CI, before them)
 import { appendFile, mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { openGitHub, saveSnapshot } from './lib/github.mjs'
 import { INDEX_PATH, README, runRegistry, runRelease } from './lib/registry.mjs'
 import { DIST, writeDist } from './lib/release.mjs'
 import { runReport, runWeekly, WEEKLY, writeWeekly } from './lib/weekly.mjs'
@@ -27,7 +33,8 @@ import { runReport, runWeekly, WEEKLY, writeWeekly } from './lib/weekly.mjs'
 const USAGE =
   'Usage: node scripts/registry.mjs [--check] [--base <commit>] [--root <dir>]\n' +
   '       node scripts/registry.mjs --release [--root <dir>]\n' +
-  '       node scripts/registry.mjs --weekly | --report [--root <dir>]'
+  '       node scripts/registry.mjs --weekly | --report [--root <dir>]\n' +
+  '       node scripts/registry.mjs --snapshot <file>'
 let options
 try {
   ;({ values: options } = parseArgs({
@@ -37,13 +44,32 @@ try {
       release: { type: 'boolean', default: false },
       weekly: { type: 'boolean', default: false },
       report: { type: 'boolean', default: false },
+      snapshot: { type: 'string' },
       root: { type: 'string' },
     },
   }))
-  if ([options.release, options.weekly, options.report].filter(Boolean).length > 1) throw new Error('--release, --weekly and --report are separate runs')
+  const runs = [options.release, options.weekly, options.report, options.snapshot !== undefined].filter(Boolean).length
+  if (runs > 1) throw new Error('--release, --weekly, --report and --snapshot are separate runs')
 } catch (error) {
   console.error(`${error.message}\n${USAGE}`)
   process.exit(2)
+}
+
+if (options.snapshot !== undefined) {
+  const path = resolve(options.snapshot)
+  try {
+    // From GitHub itself, never from an earlier snapshot.
+    const { releases, issues, canvasReleases } = await saveSnapshot(openGitHub({ ...process.env, REGISTRY_GITHUB_SNAPSHOT: '' }), path)
+    const count = (n, one, many) => `${n} ${n === 1 ? one : many}`
+    console.log(
+      `Saved ${count(releases.length, 'release', 'releases')}, ${count(issues.length, 'open issue', 'open issues')} and ` +
+        `${count(canvasReleases.length, 'Canvas release', 'Canvas releases')} from GitHub in ${path}.`,
+    )
+  } catch (error) {
+    console.error(`registry: could not save a GitHub snapshot: ${error.message}`)
+    process.exitCode = 1
+  }
+  process.exit()
 }
 const root = resolve(options.root ?? fileURLToPath(new URL('..', import.meta.url)))
 

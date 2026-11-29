@@ -19,6 +19,9 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read # the snapshot lists open health issues
     steps:
       - uses: actions/checkout@v7
         with:
@@ -34,13 +37,20 @@ jobs:
         with:
           path: .canvas
           key: canvas-${{ hashFiles('canvas.lock.json') }}
+      # GitHub answers few requests without a token from a shared runner
+      # address. This step runs no plugin code; with the job's read-only token
+      # it saves what the check reads from GitHub.
+      - run: node scripts/registry.mjs --snapshot "$RUNNER_TEMP/github.json"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       # Checks the pinned Canvas, then builds template/ and each hosted plugin
       # changed since the base, each alone in an empty directory. No token is
-      # in this job's environment: plugin code runs here. A dispatched run's
-      # base is where its branch left main.
+      # in this step's environment, and it asks GitHub nothing: plugin code runs
+      # here. A dispatched run's base is where its branch left main.
       - run: node --run check -- --base "${BASE:-$(git merge-base HEAD origin/main)}"
         env:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          REGISTRY_GITHUB_SNAPSHOT: ${{ runner.temp }}/github.json
       - run: node --run test
       - if: github.event_name == 'push'
         uses: actions/upload-artifact@v7

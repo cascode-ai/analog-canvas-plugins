@@ -3,7 +3,10 @@
 // index copy, and the repositories that registered plugins name. When
 // REGISTRY_GITHUB_FAKE names a JSON file, that file stands in for the API, so
 // tests read and write all of it without a network; REGISTRY_GITHUB_API points
-// the real client at another server.
+// the real client at another server. When REGISTRY_GITHUB_SNAPSHOT names the
+// file that saveSnapshot wrote, the three listings come from it: a run that
+// builds plugins then needs no token, and GitHub's limit on requests without
+// one cannot stop it.
 //   listReleases() → [{ tag, target, prerelease, assets: [{ name, sha256 }] }], drafts left out
 //   createRelease({ tag, target, title, notes, prerelease, assets: [{ name, data }] })
 //   listCanvasReleases() → [{ tag, prerelease }] of the Canvas repository, drafts left out
@@ -19,6 +22,7 @@
 //   checkRuns(commit, name) → how many check runs of that name the commit has
 //   dispatchWorkflow(file, ref) starts that workflow on the branch ref
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { sha256 } from './archive.mjs'
 
@@ -34,7 +38,41 @@ export class PullsNotAllowed extends Error {}
 
 export function openGitHub(env = process.env) {
   if (env.REGISTRY_GITHUB_FAKE) return fakeGitHub(env.REGISTRY_GITHUB_FAKE)
+  if (env.REGISTRY_GITHUB_SNAPSHOT) return snapshotGitHub(env.REGISTRY_GITHUB_SNAPSHOT)
   return apiGitHub(env.REGISTRY_GITHUB_API ?? 'https://api.github.com', env.GITHUB_TOKEN)
+}
+
+// Saves what the runs that build plugins read from GitHub: { releases, issues,
+// canvasReleases }. Returns it.
+export async function saveSnapshot(github, path) {
+  const snapshot = { releases: await github.listReleases(), issues: await github.listIssues(), canvasReleases: await github.listCanvasReleases() }
+  await writeFile(path, `${JSON.stringify(snapshot, null, 2)}\n`)
+  return snapshot
+}
+
+// Read once, when the run starts, so nothing a plugin build writes later changes it.
+function snapshotGitHub(path) {
+  let snapshot
+  try {
+    snapshot = JSON.parse(readFileSync(path, 'utf8'))
+  } catch (error) {
+    throw new Error(`could not read the GitHub snapshot ${path}: ${error.message}`)
+  }
+  const saved = {
+    listReleases: async () => snapshot.releases,
+    listIssues: async () => snapshot.issues,
+    listCanvasReleases: async () => snapshot.canvasReleases,
+  }
+  // Every other method refuses; `then` stays undefined, so the client is no promise.
+  return new Proxy(saved, {
+    get: (target, name) =>
+      target[name] ??
+      (typeof name !== 'string' || name === 'then'
+        ? undefined
+        : async () => {
+            throw new Error(`the GitHub snapshot ${path} holds releases, issues and Canvas releases; ask GitHub itself for ${name}()`)
+          }),
+  })
 }
 
 // The file holds { releases, canvasReleases, canvasIndexCopy, repositories:

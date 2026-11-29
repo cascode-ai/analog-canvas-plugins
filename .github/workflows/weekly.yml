@@ -21,6 +21,9 @@ jobs:
   test:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read # the snapshot lists open health issues
     steps:
       - uses: actions/checkout@v7
         with:
@@ -35,8 +38,15 @@ jobs:
         with:
           path: .canvas
           key: canvas-${{ hashFiles('canvas.lock.json') }}
+      # As in registry.yml: the read-only token lists Canvas's releases in a
+      # step that runs no plugin code, and the next step reads that.
+      - run: node scripts/registry.mjs --snapshot "$RUNNER_TEMP/github.json"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       # A failing plugin is a result in dist/weekly.json, not a failed step.
       - run: node scripts/registry.mjs --weekly
+        env:
+          REGISTRY_GITHUB_SNAPSHOT: ${{ runner.temp }}/github.json
       - uses: actions/upload-artifact@v7
         with:
           name: weekly
