@@ -4,10 +4,52 @@ Converts a Cadence Virtuoso schematic into an Analog Canvas Project file that
 you open in the Canvas editor. Conversion runs offline and needs no Canvas
 source, Bridge, LLM or cloud service.
 
+For a fresh snapshot with OA member evidence, `native-convert` builds editable
+arrays, buses and Cell Pins directly. With the local Canvas MCP configured,
+run the following command with your mapping table.
+
+```sh
+node dist/packages/cli/src/main.js native-convert design.snapshot.json --mappings mappings.json --scale auto --out converted
+```
+
+Use a numeric scale when the drawing has no mapped symbols with measurable
+pin spans. The report lists source and target coordinates, omitted shapes
+and verified connections. [Native conversion inputs and limits](docs/native-connectivity.md)
+
+Both `convert` and `native-convert` draw in the Razavi textbook style by
+default. A MOS transistor uses the three-terminal symbol with a dashed body
+line, including a body tied to a supply or ground. To hide the body lines on
+configured supply and ground nets, set `presentation.bulkVisibility` to
+`hide-power-ground` in a config file and pass it with `--config FILE`. The B
+connection stays in the netlist. [Settings](docs/配置参考.md)
+
+An unmapped standard cell, such as an inverter or a flip-flop, keeps its source
+artwork or a box with every pin. All instances of one OA master call one
+external subcircuit under the master's netlist name: the mapping's
+`externalName`, else the CDF model name, else the cell name. If the CDF names
+two models, or two libraries share a cell name, set `externalSimulator` or
+`externalName` on that device's rule. Pins follow the CDF terminal order when it
+lists exactly the master's pins, else the master's order; `report.json` records
+which. Pass the PDK's standard-cell netlist with `--model-library FILE` to bind
+those subcircuits.
+Without it, Canvas names each missing body and writes no netlist. The Project
+keeps each instance's OA library, cell and view, which `reverse-bindings` reads
+back.
+
 Ported from [virtuoso-canvas](https://github.com/Lzy23321/virtuoso-canvas)
 v0.1.0 by 学物理的小李 (Lzy23321), whose converter, mapping tables and Virtuoso
 window this plugin keeps. Thank you. The port replaces its pinned Canvas
 checkout with a released Canvas MCP. MIT licensed; see [LICENSE](LICENSE).
+
+## Read the original Virtuoso master after editing
+
+```sh
+node dist/packages/cli/src/main.js reverse-bindings edited.icproj.json --out bindings
+```
+
+`bindings/reverse-bindings.json` lists each current instance by Cell ID and instance ID. A resolved entry gives the original OA library, cell, view, scalar member and pin aliases beside the current Canvas reference, placement, parameters and electrical target. The command checks the embedded Cell snapshot checksum and compares the saved identity to the live Project. Added parts require a new mapping. Removed parts are listed separately. Replacing a symbol or target, renaming an external declaration or changing a port marker's direction invalidates its previous mapping.
+
+Pass `--eda-source source.json` when you have an `analog-canvas-eda-source-v1` projection of the same Cell. The optional `bridge` result checks the projected device class, MOS polarity, invocation kind and target name against the current Project before checking whether each Bridge device key can select one OA master and pin map across the included Cells. An unverified class or target is listed under `unresolved`. The current Bridge chooses MOS targets by kind and other devices by class. Read its `conflicts` and `unresolved` lists before preparing a native import. The target PDK still supplies its pin offsets and parameter mapping. Canvas MCP 0.17.128 and 0.17.129 support Project export; obtaining the separate EDA projection requires an exporter that implements that format.
 
 ## Install
 
@@ -27,7 +69,7 @@ without network access.
    `/tools/virtuoso-to-canvas` directory.
 
    ```sh
-   unzip virtuoso-to-canvas-0.1.0-rc.1.zip -d /tools
+   unzip virtuoso-to-canvas-0.2.0-rc.1.zip -d /tools
    ```
 
 3. Check the runtimes. The converter needs Node.js 24 or newer and Python 3.9 or
@@ -61,8 +103,9 @@ To build and test from source, install Node.js 24 and Python 3, set
 `CANVAS_MCP` to the pinned Canvas MCP package
 (`analog-canvas-mcp-server-<v>.tgz`) and `ANALOG_CANVAS_HEADLESS` to its
 `analog-canvas-headless-<v>.mjs`, then run `npm ci && npm run build && npm test`.
-The build regenerates `packages/virtuoso-import/engine/canvas-symbols.json`
-from that MCP. This release was built and tested with Canvas MCP 0.17.127.
+The build regenerates the symbol catalog and the captured built-in component
+definitions from that MCP. Source artwork in schema 48 has been verified with
+Canvas MCP 0.17.127 and 0.17.128.
 
 ## Use with Canvas
 
@@ -73,8 +116,9 @@ result and writes it at Canvas's current version.
 **From the Virtuoso window** (host with Node.js 24):
 
 1. Open the schematic and click **Scan devices**. Map any device you want as a
-   Canvas symbol with **Edit mapping...**; unmapped devices become boxes that
-   keep their pins.
+   Canvas symbol with **Edit mapping...**. For an unmapped device the converter
+   uses supported artwork and pin locations from its source master. It uses a
+   box with named pins when the master lacks usable artwork.
 2. Choose **Schematic to Canvas → Export schematic...**, pick a directory and
    file name, and click **Export project**. It writes `NAME.icproj.json` and
    `NAME.report.json`.
@@ -101,10 +145,16 @@ result and writes it at Canvas's current version.
    $cli prepare design.snapshot.json --out design-settings
    # edit design-settings/mappings.json, then keep the rules:
    $cli save-mappings design.snapshot.json --settings design-settings/mappings.json
-   $cli convert design.snapshot.json --out design --canvas-mcp /path/to/analog-canvas-mcp-server-0.17.127.tgz
+   $cli convert design.snapshot.json --out design --canvas-mcp /path/to/analog-canvas-mcp-server-0.17.130.tgz
    ```
 
 3. Import `design/project.icproj.json` in the Canvas editor.
+
+Use `--scale auto` (or enter `auto` in the Virtuoso Scale field) to fit a
+single drawing scale to the mapped symbols. The converter compares pin
+spans in the snapshot with the native symbol pins and records each estimate
+and their median in `report.json` under `scaleFit`. A numeric scale sets
+Canvas units per Virtuoso schematic unit directly.
 
 **Checking with Canvas.** With `--canvas-mcp` (or `CANVAS_MCP`), `convert`
 opens the result in the Canvas MCP's local mode, places device labels as the
@@ -125,6 +175,14 @@ simulation, such as a box having no subcircuit body or a transistor needing a
 model, are listed in `report.json` without blocking the drawing. Canvas MCP
 local mode changes between releases; a version other than the one this
 release was tested with may report differently.
+
+The default report's `fidelity.checks` records drawing, ERC, retained
+connectivity and netlist outcomes separately. With a local MCP, the converter
+reopens the delivered file and compares each net's terminal membership.
+`fidelity.entries` links capture warnings, omitted pins and shapes, unmapped
+parameters, box fallback and model diagnostics to the available source object.
+For a mapped parameter it records both the captured value and the value in the
+output file. A device multiplier with no mapping remains unresolved.
 
 The converter draws one schematic level and keeps the source's names,
 connectivity and parameters; it does not claim simulation equivalence.

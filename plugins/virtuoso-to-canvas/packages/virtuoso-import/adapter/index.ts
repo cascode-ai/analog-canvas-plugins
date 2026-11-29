@@ -3,8 +3,18 @@ import path from "node:path";
 import os from "node:os";
 import { spawn } from "node:child_process";
 import {createGenericBoxes} from './generic-box.js';
+import {estimateSourceScale} from "./source-scale.js";
+import {recordCellSource} from "./source-evidence.js";
+import {externalModelBindings} from "./model-library.js";
+import {captureMappedGates, type CapturedComponent} from './native-gates.js';
+import {nativeGates} from '../core/gate-interface.js';
+import {assessFidelity} from './fidelity.js';
+import {describeShapes} from './source-symbol.js';
 import {checkWithCanvas, type CanvasCheck} from './canvas-check.js';
 import type {CanvasMcp} from '../../canvas-local/index.js';
+export {bindChildProject, captureNativeCellComponent, HierarchyBindingSchema} from './native-hierarchy.js';
+export {convertNativeSnapshot} from './native-snapshot.js';
+export {convertNativeConnectivity, NativeConnectivityPlanSchema} from './native-connectivity.js';
 import {
   scanDesign,
   resolveMappings,
@@ -26,7 +36,9 @@ export interface Runtime {
 /** The schema 48 Project file the converter writes. */
 export interface CanvasProject {
   schemaVersion: number;
+  componentDefinitions?: Array<{symbol:{id:string}}>;
   documents: Array<{
+    id: string;
     instances: Array<{id: string; symbolId: string; reference?: string}>;
     nets: Array<{id: string; terminals: Array<{instanceId: string; pinName: string}>}>;
     netlist?: {terminals: Array<{name: string; interfaceInstanceIds: string[]}>};
@@ -52,7 +64,7 @@ interface CanvasSymbolTable {
   symbols: Array<{symbolId: string; name: string; category: string; defaultVariantId: string | null;
     pins: Array<{name: string; at: {x: number; y: number}; direction: string}>;
     parameters?: Array<{name: string}>;
-    variants: Array<{id: string; auxiliaryPins?: Array<{name: string}>}>}>;
+    variants: Array<{id: string; bounds?:{x:number; y:number; width:number; height:number}; hiddenPinNames?:string[]; auxiliaryPins?: Array<{name: string}>}>}>;
 }
 // Generated from the pinned Canvas MCP by scripts/generate-canvas-symbols.mjs.
 async function canvasSymbols(runtime: Runtime): Promise<CanvasSymbolTable> {
@@ -65,6 +77,7 @@ function canvasSymbol(table: CanvasSymbolTable, id: string) {
 }
 // Target symbols the converter maps to; their pins and parameters come from Canvas.
 const supported = [
+  ...nativeGates.map(id=>({id})),
   { id: "nmos" },
   { id: "pmos" },
   { id: "npn" },
@@ -82,7 +95,8 @@ export async function loadCatalog(runtime: Runtime): Promise<Catalog> {
   const table = await canvasSymbols(runtime);
   return supported.map(spec => {
     const symbol = canvasSymbol(table, spec.id);
-    return {...spec, pins: symbol.pins.map(p => p.name), parameters: (symbol.parameters ?? []).map(p => p.name)};
+    return {...spec, pins: symbol.pins.map(p => p.name),
+      parameters: nativeGates.includes(spec.id) ? [] : (symbol.parameters ?? []).map(p => p.name)};
   });
 }
 export async function loadFullCatalog(runtime: Runtime) {
@@ -212,9 +226,10 @@ export async function convertDesign(
   options: OperationOptions & {
     runtime: Runtime;
     presentation?: unknown;
+    modelLibrary?: unknown;
     allowLabelOverlap?: boolean;
     allowSymbolOverlap?: boolean;
-    scale?: number;
+    scale?: number | "auto";
     busMode?: 'reject' | 'bundled';
     disabledInstances?: 'keep' | 'omit';
     isolatedPorts?: 'keep' | 'omit';
@@ -223,7 +238,7 @@ export async function convertDesign(
     canvas?: CanvasMcp;
   },
 ): Promise<ConversionResult> {
-  const scale = options.scale ?? 160;
+  const requestedScale = options.scale ?? 160;
   const busMode=options.busMode ?? 'reject';
   const disabledInstances=options.disabledInstances ?? 'keep';
   const isolatedPorts=options.isolatedPorts ?? 'omit';
@@ -231,7 +246,7 @@ export async function convertDesign(
   if (!['reject','bundled'].includes(busMode) || !['keep','omit'].includes(disabledInstances) ||
       !['keep','omit'].includes(isolatedPorts) || !['generic-box','error'].includes(unmappedDevices))
     throw new BackendError('INVALID_OPTION','Invalid conversion policy option');
-  if (!Number.isFinite(scale) || scale <= 0)
+  if (requestedScale !== "auto" && (!Number.isFinite(requestedScale) || requestedScale <= 0))
     throw new BackendError('INVALID_SCALE', 'Scale must be a finite positive number');
   const source = validateSnapshot(input),
     inventory = scanDesign(source, options),
@@ -248,7 +263,26 @@ export async function convertDesign(
     throw new BackendError('LEGACY_OPTION_UNSUPPORTED','disabledInstances=omit requires the current mappings.json format');
   const mappings =
     projection?.mappings ?? resolveMappings(inventory, packageInput, catalog);
-  const boxes=createGenericBoxes(snapshot,mappings,scale);
+  const scaleFit = requestedScale === "auto" ? estimateSourceScale(snapshot, mappings, table.symbols) : undefined;
+  const scale = requestedScale === "auto" ? scaleFit!.scale : requestedScale;
+  const boxes=createGenericBoxes(snapshot,mappings,scale,projection?.unmappedInstances);
+  const needsCapture=Object.values(boxes.instances).some(box=>box.sourceArtwork || box.boundBox) ||
+    [...mappings.values()].some(mapping=>nativeGates.includes(mapping.symbol));
+  const builtins: CapturedComponent[] = needsCapture ? JSON.parse(await readFile(
+    path.join(options.runtime.root,'packages/virtuoso-import/engine/canvas-components.json'),'utf8')) : [];
+  const gates=captureMappedGates(snapshot,mappings,table.symbols,builtins);
+  // One subcircuit name belongs to one declaration, whether a box or a mapped gate declares it.
+  const claimed=new Map<string,{definitionId:string;master:string}>();
+  for (const i of snapshot.instances) {
+    const box=boxes.instances[i.id], gate=gates.instances[i.id];
+    const [name,definitionId]=box ? [box.externalName,box.definitionId] : gate ? [gate.externalName,gate.externalDefinitionId] : [];
+    if (!name || !definitionId) continue;
+    const master=i.library+'/'+i.cell, previous=claimed.get(name.toLowerCase());
+    if (previous && previous.definitionId!==definitionId)
+      throw new BackendError('EXTERNAL_NAME_CONFLICT','Two masters declare the same external subcircuit name: '+name,
+        {masters:[previous.master,master]});
+    claimed.set(name.toLowerCase(),{definitionId,master});
+  }
   for (const net of snapshot.nets)
     if (busMode==='reject' && typeof net.numBits === "number" && net.numBits > 1)
       throw new BackendError(
@@ -284,7 +318,9 @@ export async function convertDesign(
         ]),
       ),
       ...(spec?.deviceClass ? { deviceClass: spec.deviceClass } : {}),
-      ...(boxes.instances[i.id] ? {externalDefinitionId:boxes.instances[i.id]!.definitionId, masterLabel:boxes.instances[i.id]!.label} : {}),
+      ...gates.instances[i.id],
+      ...(boxes.instances[i.id] ? {externalDefinitionId:boxes.instances[i.id]!.definitionId, masterLabel:boxes.instances[i.id]!.label,
+        sourceArtwork:boxes.instances[i.id]!.sourceArtwork} : {}),
     };
   });
   const dir = await mkdtemp(path.join(os.tmpdir(), "virtuoso-canvas-"));
@@ -298,7 +334,7 @@ export async function convertDesign(
     await writeFile(inputFile, JSON.stringify(filtered));
     await writeFile(
       mappingFile,
-      JSON.stringify({ version: 1, grid: 10, scale, rules, customSymbols:boxes.symbols, externalDefinitions:boxes.definitions,
+      JSON.stringify({ version: 1, grid: 10, scale, rules, customSymbols:{...boxes.symbols,...gates.geometry}, externalDefinitions:[...boxes.definitions,...gates.definitions],
         symbolDefinitions: Object.fromEntries([...new Set(rules.map(rule => rule.symbol))]
           .flatMap(id => { const symbol=table.symbols.find(s => s.symbolId === id); return symbol ? [[id, symbol]] : []; })),
         canvasSymbols: table.generatedFrom,
@@ -360,13 +396,48 @@ export async function convertDesign(
     const readJson = async (name: string) =>
       JSON.parse(await readFile(path.join(dir, name), "utf8"));
     const written: CanvasProject = await readJson("result.icproj.json");
+    const sourceSymbols=Object.keys(boxes.instances).filter(id => boxes.instances[id]!.sourceArtwork);
+    const sourceMasters=new Map(source.symbols.map(s => [s.id,s]));
+    const representations=source.instances.flatMap(instance => {
+      const mapped=mappings.get(instance.id);
+      if (!mapped) return [];
+      const box=boxes.instances[instance.id];
+      return [{instanceId:instance.id, sourceSymbolId:instance.symbolId, targetSymbolId:mapped.symbol,
+        ...gates.instances[instance.id],
+        ...(box ? {externalName:box.externalName, externalNameSource:box.externalNameSource,
+          terminalOrderSource:box.terminalOrderSource} : {}),
+        kind:box ? (box.sourceArtwork ? 'source-symbol' : 'generic-box') : 'native',
+        reason:box?.reason ?? 'mapped-native',
+        shapes:box?.shapes ?? describeShapes(sourceMasters.get(instance.symbolId)!,'mapped-native')}];
+    });
+    if (needsCapture) {
+      const available=new Map([...builtins,...boxes.components,...gates.components].map(c => [c.symbol.id,c]));
+      const used=new Set(written.documents.flatMap(d => d.instances.map(i => i.symbolId)));
+      written.componentDefinitions=[...used].sort().map(id => {
+        const component=available.get(id);
+        if (!component) throw new BackendError('CANVAS_SYMBOL_MISSING', `Missing captured definition for ${id}`);
+        return component;
+      });
+    }
     const rawReport = await readJson("result.icproj.report.json");
+    if(options.modelLibrary!==undefined) {
+      if(!options.canvas) throw new BackendError("CANVAS_MCP_REQUIRED","A local Canvas MCP must validate the supplied model library");
+    }
+    validateConversion(snapshot, written, rawReport, mappings);
+    const sourceInstances = new Map(source.instances.map(i=>[i.id,i]));
+    const bindings = rawReport.placements.map((p:{sourceId:string;targetId:string})=>{
+      const instance=sourceInstances.get(p.sourceId)!;
+      return {instanceId:p.targetId, sourceInstanceId:instance.id, memberName:instance.name,
+        pinMap:mappings.get(instance.id)!.pins};
+    });
+    recordCellSource(written,written.documents[0]!.id,source,bindings,written.documents[0]!.instances);
+    rawReport.retainedNetEndpoints = written.documents[0]!.nets.map(({id, terminals}) => ({id, terminals}));
     let validation: Record<string, unknown> = await readJson("result.validation.json"), svg: string | null = null;
     let check: CanvasCheck | undefined;
     if (options.canvas) {
       options.onProgress?.({ stage: "canvas-check", completed: 0, total: 1 });
       try {
-        check = await checkWithCanvas(written, rawReport, options.canvas);
+        check = await checkWithCanvas(written, rawReport, options.canvas,options.modelLibrary);
       } catch (error) {
         if (error instanceof BackendError && error.code === "VALIDATION_FAILED") {
           const details = error.details as {process?: unknown; validation?: Record<string, unknown>};
@@ -387,7 +458,16 @@ export async function convertDesign(
       // Without Canvas only the converter's own structure checks ran.
       ...(check ? [] : ['Not checked by Canvas: run `virtuoso-to-canvas check` with a Canvas MCP, or review the drawing after Import Project File.']),
     ];
+    const genericBoxes = Object.keys(boxes.instances).filter(id => !boxes.instances[id]!.sourceArtwork);
+    const fidelity = assessFidelity(source, mappings, check?.project ?? written, rawReport, genericBoxes,
+        check?.validation.netlistDiagnostics ?? [], {
+          drawing: check ? 'rendered' : 'not-run', canvasConnectivity: check ? 'passed' : 'not-run',
+          erc: check ? (check.validation.erc.some((d: {severity:string}) => d.severity === 'error') ? 'errors' : 'passed') : 'not-run',
+          netlist: check?.validation.netlist.status ?? 'not-run',
+          bitConnectivity: snapshot.nets.some(n => Number(n.numBits)>1) ? 'not-verified' : 'scalar',
+        });
     const warningSummary = {
+      fidelity: fidelity.entries.filter(e => e.code !== 'PARAMETER_WRITTEN').length,
       messages: warnings.length,
       visual: Array.isArray(validation.visualWarnings)
         ? validation.visualWarnings.length
@@ -401,10 +481,12 @@ export async function convertDesign(
         : "success";
     const report = {
       ...rawReport,
+      modelBindings:externalModelBindings(check?.project??written),
+      ...(scaleFit ? {scaleFit} : {}),
       warnings,
       resultStatus: status,
       warningSummary,
-      backendVersion: "0.1.0-rc.1",
+      backendVersion: "0.2.0-rc.1",
       engine: "isolated-python-compatibility",
       projectFileVersion: check ? check.project.schemaVersion : written.schemaVersion,
       canvasCheck: check ? {canvasMcp: options.canvas!.version, status: "passed"} :
@@ -419,10 +501,12 @@ export async function convertDesign(
       isolatedPorts: {mode:isolatedPorts, ids:projection?.report.isolatedPorts ?? []},
       unmappedDevices,
       retainedConnectivityVerified: true,
-      genericBoxes: Object.keys(boxes.instances),
+      sourceSymbols,
+      genericBoxes,
+      fidelity,
+      representations,
       simplification: projection?.report ?? { simplified: false },
     };
-    validateConversion(snapshot, written, report, mappings);
     if (options.signal?.aborted)
       throw new BackendError("CANCELLED", "Conversion cancelled");
     options.onProgress?.({ stage: "convert", completed: 1, total: 1 });
@@ -451,6 +535,7 @@ export function validateConversion(
   snapshot: Snapshot,
   project: CanvasProject,
   report: { placements: Array<{ sourceId: string; targetId: string }>;
+    sourceNetIds?: Record<string,string>;
     endpointMarkers?: Array<{ id: string; kind: string; name?: string }> },
   mappings: ReturnType<typeof resolveMappings>,
 ): void {
@@ -469,19 +554,19 @@ export function validateConversion(
         if (t.netId === n.id)
           for (const pin of t.pins)
             if (pin.instanceId) members.push([pin.instanceId, "P"]);
-      return stable(members.map(stable).sort());
+      const endpoints = members.map(stable).sort();
+      return stable(report.sourceNetIds ? [report.sourceNetIds[n.id], endpoints] : endpoints);
     })
     .sort();
   const doc = project.documents[0]!;
   const actual = doc.nets
-    .map((n) =>
-      stable(
-        n.terminals
+    .map((n) => {
+      const endpoints = n.terminals
           .filter((t) => targetToSource.has(t.instanceId))
           .map((t) => stable([targetToSource.get(t.instanceId), t.pinName]))
-          .sort(),
-      ),
-    )
+          .sort();
+      return stable(report.sourceNetIds ? [n.id, endpoints] : endpoints);
+    })
     .sort();
   if (stable(expected) !== stable(actual))
     throw new BackendError(

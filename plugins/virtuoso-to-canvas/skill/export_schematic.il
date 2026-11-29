@@ -101,8 +101,41 @@ procedure(VCSimulationInfo(cdf)
             symbolToString(sim)))))
     VCObject(list(list("status" if(entries then "available" else "unavailable"))
       list("simulators" VCArray(reverse(entries)))))))
-procedure(VCExportSchematic(path @optional selectedCellView)
-  let((cv instances nets shapes terminals symbols warnings index symbolId root port cdf params)
+; Record OA's ordered members and its independent signal -> terminal backlinks.
+; Offsets are database member positions, including on ascending instance arrays.
+procedure(VCNativeConnectivity(cv)
+  let((instances nets pins ports signals seen)
+    seen=makeTable('vcNativeSignals nil)
+    foreach(i cv~>instances
+      instances=cons(VCObject(list(list("id" i~>name)
+        list("members" VCArray(dbProduceMemName(i~>name))))) instances)
+      foreach(it i~>instTerms
+        pins=cons(VCObject(list(list("instanceId" i~>name) list("pin" it~>name)
+          list("members" VCArray(dbProduceMemName(it~>name)))
+          list("masterWidth" it~>term~>numBits) list("width" it~>numBits)
+          list("widthOK" if(it~>widthOK then t else 'aaFalse)))) pins)))
+    foreach(n cv~>nets
+      nets=cons(VCObject(list(list("id" n~>name)
+        list("members" VCArray(dbProduceMemName(n~>name))) list("signalNames" VCArray(n~>sigNames)))) nets)
+      foreach(s n~>signals
+        unless(seen[s~>name]
+          seen[s~>name]=t
+          signals=cons(VCObject(list(list("name" s~>name)
+            list("pins" VCArray(foreach(mapcar ep s~>memInstTerms
+              let((it) it=car(ep)
+                VCObject(list(list("instanceId" it~>inst~>name) list("pin" it~>name) list("offset" cadr(ep))))))))
+            list("ports" VCArray(foreach(mapcar ep s~>memTerms
+              let((term) term=car(ep)
+                VCObject(list(list("id" term~>name) list("offset" cadr(ep)))))))))) signals))))
+    foreach(term cv~>terminals
+      ports=cons(VCObject(list(list("id" term~>name) list("members" VCArray(dbProduceMemName(term~>name)))
+        list("width" term~>numBits))) ports))
+    VCObject(list(list("version" 1) list("instances" VCArray(reverse(instances)))
+      list("nets" VCArray(reverse(nets))) list("pins" VCArray(reverse(pins)))
+      list("ports" VCArray(reverse(ports))) list("signals" VCArray(reverse(signals)))))))
+
+procedure(VCExportSchematic(path @optional selectedCellView (includeNativeConnectivity t))
+  let((cv instances nets shapes terminals symbols warnings index symbolId root port cdf params native)
     cv=or(selectedCellView geGetEditCellView())
     unless(cv && cv~>cellViewType=="schematic" error("Provide a schematic cellView or select a schematic editor"))
     when(isFile(path) error("Output already exists: %s" path))
@@ -120,8 +153,11 @@ procedure(VCExportSchematic(path @optional selectedCellView)
       cdf=cdfGetInstCDF(inst)
       when(cdf
         foreach(p cdf~>parameters
-          params=cons(VCObject(list(list("name" p~>name) list("type" p~>type)
-            list("value" VCValue(p~>value)))) params)))
+          let((fields units)
+            fields=list(list("name" p~>name) list("type" p~>type) list("value" VCValue(p~>value)))
+            units=car(errset(p~>units nil))
+            when(stringp(units) && units!="" fields=cons(list("units" units) fields))
+            params=cons(VCObject(fields) params))))
       instances=cons(VCObject(list(
         list("id" inst~>name) list("name" inst~>name)
         list("library" inst~>libName) list("cell" inst~>cellName) list("view" inst~>viewName)
@@ -135,6 +171,7 @@ procedure(VCExportSchematic(path @optional selectedCellView)
             list("direction" it~>term~>direction) list("pins" VCPins(it~>term inst~>transform))))))))) instances)
       index=0
       symbols=cons(VCObject(list(list("id" symbolId)
+        list("containsNestedGraphics" if(inst~>master~>instances || inst~>master~>mosaics then t else 'aaFalse))
         list("bbox" VCValue(inst~>master~>bBox))
         list("shapes" VCArray(foreach(mapcar fig inst~>master~>shapes
           index=index+1
@@ -166,6 +203,9 @@ procedure(VCExportSchematic(path @optional selectedCellView)
       unless(member(shape~>objType '("line" "path" "rect" "label" "polygon" "ellipse" "arc" "textDisplay"))
         warnings=cons(sprintf(nil "Top-level shape %s needs additional geometry support" shape~>objType) warnings)))
     when(cv~>mosaics warnings=cons("Mosaics are not exported" warnings))
+    when(includeNativeConnectivity
+      native=errset(VCNativeConnectivity(cv) nil)
+      unless(native warnings=cons("OA native member evidence unavailable" warnings)))
     root=VCObject(list(list("schemaVersion" 1) list("format" "analog-agent.schematic")
       list("source" VCObject(list(list("library" cv~>libName) list("cell" cv~>cellName)
         list("view" cv~>viewName) list("virtuosoVersion" getVersion()))))
@@ -174,6 +214,7 @@ procedure(VCExportSchematic(path @optional selectedCellView)
       list("instances" VCArray(reverse(instances))) list("symbols" VCArray(reverse(symbols)))
       list("nets" VCArray(reverse(nets))) list("terminals" VCArray(reverse(terminals)))
       list("shapes" VCArray(reverse(shapes))) list("warnings" VCArray(reverse(warnings)))))
+    when(native root=VCObject(cons(list("nativeConnectivity" car(native)) cadr(root))))
     port=outfile(path)
     unless(port error("Cannot write %s" path))
     unwindProtect(VCJson(port root) close(port))

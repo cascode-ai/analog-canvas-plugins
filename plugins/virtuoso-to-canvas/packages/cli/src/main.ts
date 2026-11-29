@@ -24,6 +24,7 @@ import {
   saveMappings,
   MappingTableSchema,
   validateSnapshot,
+  readNativeConnectivity,
   resolveUserConfig,
   presentationFromUserConfig,
   PresentationConfigSchema,
@@ -34,9 +35,13 @@ import {
   loadFullCatalog,
   catalogMarkdown,
   convertDesign,
+  convertNativeConnectivity,
+  convertNativeSnapshot,
+  bindChildProject,
   defaultPresentation,
 } from "../../virtuoso-import/adapter/index.js";
 import { checkWithCanvas } from "../../virtuoso-import/adapter/canvas-check.js";
+import {readReverseBindings,checkBridgeDeviceKeys} from "../../virtuoso-import/adapter/reverse-bindings.js";
 import { resolveCanvasMcp, type CanvasMcp } from "../../canvas-local/index.js";
 
 // The compiled CLI is dist/packages/cli/src/main.js; installed resources live at root.
@@ -67,7 +72,7 @@ function errorCategory(code: string): string {
     return "INVALID_SOURCE";
   if (code === "CANCELLED") return "CANCELLED";
   if (code === "TIMEOUT") return "TIMEOUT";
-  if (code === "ARGUMENT_ERROR" || code === "INVALID_OPTION" || code === "INVALID_SCALE") return "INVALID_ARGUMENT";
+  if (code === "ARGUMENT_ERROR" || code === "INVALID_OPTION" || code === "INVALID_SCALE" || code === "INVALID_NATIVE_CONNECTIVITY") return "INVALID_ARGUMENT";
   if (code === "INTERNAL_ERROR") return "INTERNAL_ERROR";
   return "CONVERSION_FAILED";
 }
@@ -112,20 +117,12 @@ async function persistMappings(
   try {
     const previous = MappingTableSchema.parse(await readPersonal(dest));
     const result = saveMappings(snapshot, edits, catalog, previous);
-    const conflicts = result.changed.filter((k) =>
-      Object.hasOwn(previous.devices, k),
-    );
+    const conflicts = result.changes.filter(change => Object.hasOwn(change, "before"));
     if (conflicts.length && !replace)
       throw new BackendError(
         "MAPPING_CONFLICT",
         "Existing rules differ; inspect changes and use --replace to update them",
-        {
-          changes: conflicts.map((device) => ({
-            device,
-            before: previous.devices[device],
-            after: result.table.devices[device],
-          })),
-        },
+        { changes: conflicts },
       );
     temp = await mkdtemp(path.join(path.dirname(dest), ".mapping-stage-"));
     await writeFile(path.join(temp, "mappings.json"), encode(result.table), {
@@ -231,11 +228,19 @@ async function publishIntoDirectory(destination: string, projectFile: string, fi
 }
 const help = `Offline Virtuoso to Analog Canvas converter (no Bridge or LLM)
   prepare SNAPSHOT --out NEW_DIRECTORY [--mappings FILE]
-  save-mappings SNAPSHOT --settings FILE [--mappings FILE] [--replace]
-  convert SNAPSHOT --out DIRECTORY [--project-file NAME.icproj.json] [--flat] [--replace] [--config FILE] [--mappings FILE] [--scale NUMBER] [--bus-mode reject|bundled] [--disabled-instances keep|omit] [--isolated-ports keep|omit] [--unmapped-devices generic-box|error] [--canvas-mcp PATH]
+  save-mappings SNAPSHOT --settings FILE [--mappings FILE] [--dry-run] [--replace]
+  convert SNAPSHOT --out DIRECTORY [--project-file NAME.icproj.json] [--flat] [--replace] [--config FILE] [--mappings FILE] [--scale NUMBER|auto] [--bus-mode reject|bundled] [--disabled-instances keep|omit] [--isolated-ports keep|omit] [--unmapped-devices generic-box|error] [--model-library FILE] [--canvas-mcp PATH]
   check PROJECT.icproj.json --out NEW_DIRECTORY [--report REPORT.json] [--canvas-mcp PATH]
+  native-connectivity PROJECT.icproj.json --settings PLAN.json --out NEW_DIRECTORY [--canvas-mcp PATH]
+  bind-child PARENT.icproj.json --child CHILD.icproj.json --settings BINDING.json --out NEW_DIRECTORY [--canvas-mcp PATH]
+  reverse-bindings PROJECT.icproj.json --out NEW_DIRECTORY [--eda-source SOURCE.json]
+  native-evidence SNAPSHOT --out NEW_DIRECTORY
+  native-convert SNAPSHOT --out NEW_DIRECTORY [--mappings FILE] [--config FILE] [--scale NUMBER|auto] [--model-library FILE] [--canvas-mcp PATH]
   config [FILE]
 Default personal files: INSTALLATION/personal/config.json and personal/mappings.json.
+Drawing style: convert and native-convert default to Razavi textbook symbols with dashed MOS body lines, including
+supplies; set presentation.bulkVisibility to hide-power-ground in --config FILE to hide body lines on supply nets.
+Unmapped cells share one external subcircuit per OA master under its netlist name; --model-library binds a netlist.
 Canvas check: convert and check open the result with a Canvas MCP in local mode (--canvas-mcp, else CANVAS_MCP;
 ANALOG_CANVAS_HEADLESS names its headless bundle), run verify, inspect and render, and write Canvas's current
 Project file version. Without one, convert writes a schema 48 Project file that Canvas upgrades on import.
@@ -257,7 +262,7 @@ VC_ROOT can select a complete installation; VC_PYTHON selects the offline compat
 `;
 const allowed: Record<string, string[]> = {
   prepare: ["out", "mappings"],
-  "save-mappings": ["settings", "mappings", "replace"],
+  "save-mappings": ["settings", "mappings", "replace", "dry-run"],
   scan: ["out"],
   recommend: ["out", "personal"],
   confirm: ["out", "personal", "decisions", "name"],
@@ -269,6 +274,7 @@ const allowed: Record<string, string[]> = {
     "presentation",
     "allow-label-overlap",
     "allow-symbol-overlap",
+    "model-library",
     "scale",
     "bus-mode",
     "disabled-instances",
@@ -282,6 +288,11 @@ const allowed: Record<string, string[]> = {
     "canvas-mcp",
   ],
   check: ["out", "report", "canvas-mcp"],
+  "native-connectivity": ["settings", "out", "canvas-mcp"],
+  "native-evidence": ["out"],
+  "bind-child": ["child","settings","out","canvas-mcp"],
+  "reverse-bindings": ["out","eda-source"],
+  "native-convert": ["out","mappings","scale","config","canvas-mcp","model-library"],
   catalog: [],
   defaults: [],
   config: [],
@@ -311,7 +322,7 @@ async function main() {
         "ARGUMENT_ERROR",
         "Unknown or repeated option " + arg,
       );
-    if (["allow-label-overlap", "allow-symbol-overlap", "replace", "debug", "preview", "flat"].includes(key)) flags[key] = true;
+    if (["allow-label-overlap", "allow-symbol-overlap", "replace", "debug", "preview", "flat", "dry-run"].includes(key)) flags[key] = true;
     else {
       const value = args[++i];
       if (!value || value.startsWith("--"))
@@ -373,6 +384,43 @@ async function main() {
       return;
     }
     if (!input) throw new BackendError("ARGUMENT_ERROR", "Input path required");
+    if (command === "reverse-bindings") {
+      const out=required("out"), report=readReverseBindings(await json(input),catalog);
+      const bridge=typeof flags["eda-source"]==="string"?checkBridgeDeviceKeys(report,await json(flags["eda-source"])):undefined;
+      const count=(key:"resolved"|"unresolved"|"deleted")=>report.documents.reduce((sum,d)=>sum+d[key].length,0);
+      const result={documents:report.documents.length,resolved:count("resolved"),unresolved:count("unresolved"),
+        deleted:count("deleted"),orphanedDocuments:report.orphanedDocuments.length};
+      await bundle(out,{"reverse-bindings.json":encode({...report,bridge})});
+      const status=result.unresolved||result.deleted||result.orphanedDocuments||bridge?.deviceKeysCompatible===false?"success_with_warnings":"success";
+      process.stdout.write(encode({ok:true,status,output:path.resolve(out),result}));
+      return;
+    }
+    if (command === "bind-child") {
+      if (!canvas) throw new BackendError("CANVAS_MCP_REQUIRED", "bind-child needs a local Canvas MCP");
+      const out=required("out");
+      const result=await bindChildProject(await json(input),await json(required("child")),await json(required("settings")),canvas);
+      await bundle(out,{"project.icproj.json":encode(result.project),"report.json":encode(result.report)});
+      const {linkedInstances,verifiedCells,verifiedNets,referenceChanges,netlists,movedPinLandings}=result.report;
+      const status=movedPinLandings.length||netlists.some(n=>n.status!=="ready")?"success_with_warnings":"success";
+      process.stdout.write(encode({ok:true,status,output:path.resolve(out),result:{linkedInstances,verifiedCells,verifiedNets,
+        renamedReferences:referenceChanges.length,movedPins:movedPinLandings.length,netlists:netlists.map(n=>({format:n.format,status:n.status}))}}));
+      return;
+    }
+    if (command === "native-evidence") {
+      const out = required("out"), result = readNativeConnectivity(await json(input));
+      await bundle(out, { "members.json": encode(result) });
+      process.stdout.write(encode({ ok: true, status: "success", output: path.resolve(out),
+        result: { endpoints: result.endpoints.length, ports: result.ports.length } }));
+      return;
+    }
+    if (command === "native-connectivity") {
+      if (!canvas) throw new BackendError("CANVAS_MCP_REQUIRED", "native-connectivity needs a local Canvas MCP");
+      const out = required("out");
+      const result = await convertNativeConnectivity(await json(input), await json(required("settings")), canvas);
+      await bundle(out, { "project.icproj.json": encode(result.project), "report.json": encode(result.report) });
+      process.stdout.write(encode({ ok: true, status: "success", output: path.resolve(out), result: result.report }));
+      return;
+    }
     if (command === "check") {
       if (!canvas) throw new BackendError("CANVAS_MCP_REQUIRED",
         "check needs a Canvas MCP: pass --canvas-mcp PATH or set CANVAS_MCP (and ANALOG_CANVAS_HEADLESS)");
@@ -394,20 +442,32 @@ async function main() {
       typeof flags.mappings === "string"
         ? flags.mappings
         : path.join(runtime.root, "personal/mappings.json");
+    if (command === "native-convert") {
+      if (!canvas) throw new BackendError("CANVAS_MCP_REQUIRED", "native-convert needs a local Canvas MCP");
+      const out=required("out"), table=prepareMappings(data,await json(path.join(runtime.root,"rules/builtin/mappings.json")),
+        catalog,await readPersonal(mappingPath,typeof flags.mappings!=="string")).settings;
+      const scale = flags.scale === "auto" ? "auto" : typeof flags.scale === "string" ? Number(flags.scale) : undefined;
+      const config=await readUserConfig(typeof flags.config==="string"?flags.config:path.join(runtime.root,"personal/config.json"),typeof flags.config!=="string");
+      const result=await convertNativeSnapshot(data,table,{...options,runtime,canvas,scale:scale??config.conversion.scale,presentation:config.presentation,
+        modelLibrary:typeof flags["model-library"]==="string"?await json(flags["model-library"]):undefined});
+      await bundle(out,{"project.icproj.json":encode(result.project),"report.json":encode(result.report)});
+      const {verifiedNets,verifiedDeviceEndpoints,verifiedPortMembers,arrays,wires,sourceDrawingShapesOmitted}=result.report;
+      process.stdout.write(encode({ok:true,status:sourceDrawingShapesOmitted.length || result.report.modelBindings.some(d=>!d.implementation) || (result.report.modelCheck && result.report.modelCheck.status!=="ready") ?"success_with_warnings":"success",output:path.resolve(out),
+        result:{verifiedNets,verifiedDeviceEndpoints,verifiedPortMembers,arrays,wires,omittedSourceShapes:sourceDrawingShapesOmitted.length}}));
+      return;
+    }
     if (command === "save-mappings") {
-      const result = await persistMappings(
-        mappingPath,
-        data,
-        await json(required("settings")),
-        catalog,
-        flags.replace === true,
-      );
+      const edits = await json(required("settings"));
+      const dryRun = flags["dry-run"] === true;
+      const result = dryRun
+        ? saveMappings(data, edits, catalog, await readPersonal(mappingPath))
+        : await persistMappings(mappingPath, data, edits, catalog, flags.replace === true);
       process.stdout.write(
         encode({
           ok: true,
           status: "success",
-          output: path.resolve(mappingPath),
-          result: { changed: result.changed, unresolved: result.unresolved },
+          ...(dryRun ? { dryRun: true } : { output: path.resolve(mappingPath) }),
+          result: { changed: result.changed, changes: result.changes, unresolved: result.unresolved },
         }),
       );
       return;
@@ -517,8 +577,8 @@ async function main() {
         const {version: _version,...presentationSettings}=parsed.data;
         userConfig=resolveUserConfig({version:1,conversion:userConfig.conversion,presentation:presentationSettings});
       }
-      const scale=typeof flags.scale==='string'?Number(flags.scale):userConfig.conversion.scale;
-      if(!Number.isFinite(scale)||scale<=0)throw new BackendError('INVALID_SCALE','Scale must be a finite positive number');
+      const scale = flags.scale === "auto" ? "auto" : typeof flags.scale === "string" ? Number(flags.scale) : userConfig.conversion.scale;
+      if(scale !== "auto" && (!Number.isFinite(scale)||scale<=0))throw new BackendError('INVALID_SCALE','Scale must be a finite positive number');
       const busMode=typeof flags['bus-mode']==='string'?flags['bus-mode']:userConfig.conversion.busMode;
       const disabledInstances=typeof flags['disabled-instances']==='string'?flags['disabled-instances']:userConfig.conversion.disabledInstances;
       const isolatedPorts=typeof flags['isolated-ports']==='string'?flags['isolated-ports']:userConfig.conversion.isolatedPorts;
@@ -552,6 +612,7 @@ async function main() {
         if(failureContext.debug)failureContext.files['mappings.json']=encode(mappingInput);
       }
       const result = await convertDesign(data, mappingInput, {
+        modelLibrary:typeof flags["model-library"]==="string"?await json(flags["model-library"]):undefined,
         ...options,
         runtime,
         presentation,

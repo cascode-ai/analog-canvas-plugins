@@ -32,7 +32,8 @@ test("unknown devices convert to native boxes with unchanged connectivity", asyn
   const source=fixture(), before=structuredClone(source);
   const result=await convertDesign(source,{version:1,devices:{}},{runtime,canvas});
   assert.deepEqual(result.report.genericBoxes,['R1','R2']);
-  assert.equal(result.project.externalSubcircuitDefinitions.length,2);
+  // Both instances of one master call the same subcircuit.
+  assert.deepEqual(result.project.externalSubcircuitDefinitions.map(d=>d.name),['res']);
   assert.deepEqual(result.project.externalSubcircuitDefinitions[0].terminals.map(t=>t.name),['PLUS','MINUS']);
   assert.equal(result.report.sourceConnectivityVerified,true);
   assert.deepEqual(result.validation.erc,[]);
@@ -153,6 +154,9 @@ test("explicit pin omission keeps shared nets and original snapshot", async () =
   assert.equal(result.report.sourceConnectivityVerified, false);
   assert.equal(result.report.retainedConnectivityVerified, true);
   assert.equal(result.report.simplification.simplified, true);
+  assert.deepEqual(result.report.fidelity.entries.filter(e => e.code === 'PIN_OMITTED')
+    .map(e => [e.instanceId,e.sourceField,e.sourceValue,e.targetValue]),
+    s.instances.map(i => [i.id,'ISO','GND',null]));
   assert.deepEqual(ercFindings(result.validation.erc), DESIGN_VARIABLE_WARNINGS);
 });
 test("explicit device omission projects net membership without removing peers", () => {

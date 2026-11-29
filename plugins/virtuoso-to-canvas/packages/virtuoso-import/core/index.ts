@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { gateVariant, nativeGates } from './gate-interface.js';
 import {
   BackendError,
   SnapshotSchema,
@@ -22,6 +23,7 @@ import {
 export * from "./contracts.js";
 export * from "./mapping-table.js";
 export * from "./user-config.js";
+export {readNativeConnectivity} from "./native-evidence.js";
 
 export function stable(value: unknown): string {
   if (Array.isArray(value)) return "[" + value.map(stable).join(",") + "]";
@@ -79,6 +81,8 @@ export function validateSnapshot(input: unknown): Snapshot {
   const nets = new Set(snapshot.nets.map((n) => n.id)),
     symbols = new Set(snapshot.symbols.map((s) => s.id));
   const expected: string[] = [];
+  for (const symbol of snapshot.symbols)
+    checkUnique(symbol.terminals.map(t => t.name), `terminal on source symbol ${symbol.id}`);
   for (const i of snapshot.instances) {
     if (!symbols.has(i.symbolId))
       throw new BackendError(
@@ -232,7 +236,7 @@ export function scanDesign(
 }
 
 export function validateMapping(
-  item: InventoryItem,
+  item: Pick<InventoryItem, "master" | "pinNames" | "parameterNames">,
   input: unknown,
   catalog: Catalog,
 ): Mapping {
@@ -251,9 +255,14 @@ export function validateMapping(
   if (targets.some((p) => !target.pins.includes(p)))
     throw new BackendError("UNKNOWN_TARGET_PIN", mapping.symbol);
   const isPort = mapping.symbol === "port";
+  const isGate = nativeGates.includes(mapping.symbol);
+  if ((mapping.externalSimulator || mapping.externalName) && !isGate)
+    throw new BackendError('INVALID_EXTERNAL_MAPPING', 'externalSimulator and externalName apply to external gate mappings');
+  const required = isGate && gateVariant(targets) === 'signal-pins'
+    ? target.pins.filter(pin => pin !== 'VDD' && pin !== 'VSS') : target.pins;
   if (
     !isPort &&
-    stable([...targets].sort()) !== stable([...target.pins].sort())
+    stable([...targets].sort()) !== stable([...required].sort())
   )
     throw new BackendError(
       "TARGET_PIN_COVERAGE",

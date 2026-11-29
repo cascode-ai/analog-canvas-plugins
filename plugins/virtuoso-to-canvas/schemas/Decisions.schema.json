@@ -64,6 +64,14 @@
                   "type": "string",
                   "minLength": 1
                 }
+              },
+              "externalSimulator": {
+                "type": "string",
+                "minLength": 1
+              },
+              "externalName": {
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": [

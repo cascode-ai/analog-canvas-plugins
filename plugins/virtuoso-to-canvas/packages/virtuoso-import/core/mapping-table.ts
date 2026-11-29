@@ -1,4 +1,5 @@
 import {isolatedPortInstances} from './isolated-ports.js';
+import {externalOrder, nativeGates} from './gate-interface.js';
 import {
   z,
   type Catalog,
@@ -22,6 +23,8 @@ export const DeviceRuleSchema = z.union([
     pins: z.record(z.string().min(1), z.string().min(1)).default({}),
     parameters: z.record(z.string().min(1), z.string().min(1)).default({}),
     omitPins: z.array(z.string().min(1)).default([]),
+    externalSimulator: z.string().min(1).optional(),
+    externalName: z.string().min(1).optional(),
   }),
 ]);
 export const MappingTableSchema = z.strictObject({
@@ -49,11 +52,17 @@ export function mergeMappingTables(
   });
 }
 
-function checkRule(item: InventoryItem, rule: DeviceRule, catalog: Catalog) {
+function checkRule(
+  item: Pick<InventoryItem, "master" | "pinNames" | "parameterNames" | "instances">,
+  rule: DeviceRule,
+  catalog: Catalog,
+  instances: Map<string,Snapshot['instances'][number]>,
+) {
   if ("omit" in rule) return;
   if (rule.symbol === "generic-box") {
+    // A box may name the subcircuit it calls, but it retains every original pin and parameter.
     if (Object.keys(rule.pins).length || Object.keys(rule.parameters).length || rule.omitPins.length)
-      throw new BackendError('INVALID_BOX_MAPPING', 'Automatic boxes retain all original pins; omit and parameter maps are not supported');
+      throw new BackendError('INVALID_BOX_MAPPING', 'Automatic boxes retain all original pins; pin, omit and parameter maps are not supported');
     if (item.pinNames.length > 128) throw new BackendError('BOX_PIN_LIMIT', deviceKey(item.master));
     return;
   }
@@ -69,12 +78,20 @@ function checkRule(item: InventoryItem, rule: DeviceRule, catalog: Catalog) {
     symbol: rule.symbol,
     pins: rule.pins,
     parameters: rule.parameters,
+    externalSimulator: rule.externalSimulator,
+    externalName: rule.externalName,
   };
-  validateMapping(
-    { ...item, pinNames: item.pinNames.filter((p) => !omitted.has(p)) },
-    mapping,
-    catalog,
-  );
+  let deviceError: BackendError | undefined;
+  try {
+    validateMapping(
+      { ...item, pinNames: item.pinNames.filter((p) => !omitted.has(p)) },
+      mapping,
+      catalog,
+    );
+  } catch (error) {
+    if (!(error instanceof BackendError)) throw error;
+    deviceError = error;
+  }
   for (const inst of item.instances) {
     try {
       validateMapping(
@@ -89,16 +106,26 @@ function checkRule(item: InventoryItem, rule: DeviceRule, catalog: Catalog) {
         catalog,
       );
     } catch (error) {
+      const details = deviceError?.details;
       throw new BackendError(
-        "INSTANCE_MAPPING_MISMATCH",
-        `Mapping does not fit ${inst.id}`,
+        deviceError?.code ?? "INSTANCE_MAPPING_MISMATCH",
+        deviceError?.message ?? `Mapping does not fit ${inst.id}`,
         {
+          ...(details && typeof details === "object" ? details : {}),
           device: deviceKey(item.master),
           instanceId: inst.id,
+          view: inst.view ?? item.master.view,
           cause: String(error),
         },
       );
     }
+  }
+  if (deviceError) throw deviceError;
+  if (nativeGates.includes(rule.symbol)) {
+    const orders = item.instances.map(occurrence =>
+      externalOrder(instances.get(occurrence.id)!, Object.keys(rule.pins), rule.externalSimulator));
+    if (orders.some(order => stable(order) !== stable(orders[0])))
+      throw new BackendError('EXTERNAL_INTERFACE_CONFLICT', 'CDF terminal order differs across instances of ' + deviceKey(item.master));
   }
 }
 
@@ -109,7 +136,9 @@ export function prepareMappings(
   catalog: Catalog,
   personal: unknown = { version: 1, devices: {} },
 ) {
-  const inventory = scanDesign(snapshot),
+  const source = validateSnapshot(snapshot);
+  const instances = new Map(source.instances.map(instance => [instance.id, instance]));
+  const inventory = scanDesign(source),
     table = MappingTableSchema.parse(personal);
   const defaultTable =
     builtinRules &&
@@ -136,6 +165,8 @@ export function prepareMappings(
                   symbol: rule.symbol,
                   pins: rule.pins,
                   parameters: rule.parameters,
+                  ...(rule.externalSimulator ? {externalSimulator:rule.externalSimulator} : {}),
+                  ...(rule.externalName ? {externalName:rule.externalName} : {}),
                 },
               },
             ];
@@ -164,7 +195,7 @@ export function prepareMappings(
       let error: string | null = null;
       {
         try {
-          checkRule(item, rule ?? DeviceRuleSchema.parse({symbol:'generic-box'}), catalog);
+          checkRule(item, rule ?? DeviceRuleSchema.parse({symbol:'generic-box'}), catalog, instances);
         } catch (e) {
           error = String(e);
         }
@@ -172,6 +203,19 @@ export function prepareMappings(
       return {
         device: key,
         instances: item.instances.map((i) => i.id),
+        evidence: item.instances.map(({ id, pinNames }) => {
+          const instance = instances.get(id)!;
+          const connections = new Map(instance.terminals.map(pin => [pin.name, pin.netId]));
+          return {
+            instanceId: id,
+            master: { library: instance.library, cell: instance.cell, view: instance.view },
+            symbolId: instance.symbolId,
+            pins: (pinNames ?? []).map(name => ({ name, netId: connections.get(name) ?? null })),
+            properties: instance.properties,
+            effectiveCdfParameters: instance.effectiveCdfParameters,
+            simulationInfo: instance.simulationInfo ?? { status: "unavailable", simulators: [] },
+          };
+        }),
         pins: item.pinNames,
         parameters: item.parameterNames,
         models: item.modelNames,
@@ -214,36 +258,46 @@ export function saveMappings(
   existing: unknown = { version: 1, devices: {} },
 ) {
   const table = MappingTableSchema.parse(edits),
-    inventory = scanDesign(snapshot);
+    source = validateSnapshot(snapshot), inventory = scanDesign(source);
+  const instances = new Map(source.instances.map(instance => [instance.id, instance]));
+  const used = new Set<string>();
+  function validate(item: Parameters<typeof checkRule>[0], rule: DeviceRule) {
+    try {
+      checkRule(item, rule, catalog, instances);
+    } catch (error) {
+      if (!(error instanceof BackendError)) throw error;
+      const details = error.details && typeof error.details === "object" ? error.details : {};
+      throw new BackendError(error.code, error.message, { ...details, device: deviceKey(item.master) });
+    }
+  }
   for (const item of inventory.items) {
-    const rule = table.devices[deviceKey(item.master)];
-    if (rule) checkRule(item, rule, catalog);
+    const key = deviceKey(item.master);
+    used.add(key);
+    const rule = table.devices[key];
+    if (rule) validate(item, rule);
   }
-  // Validate unused entries too, so a misspelled target cannot enter a reusable table.
   for (const [key, rule] of Object.entries(table.devices)) {
-    if (!rule || "omit" in rule) continue;
-    if (rule.symbol !== 'generic-box' && !catalog.some((s) => s.id === rule.symbol))
-      throw new BackendError("UNSUPPORTED_SYMBOL", `${key}: ${rule.symbol}`);
+    if (used.has(key) || !rule || "omit" in rule) continue;
     const [library, cell] = key.split("/");
-    checkRule(
-      {
-        master: { library: library!, cell: cell!, view: "" },
-        pinNames: [...Object.keys(rule.pins), ...rule.omitPins],
-        parameterNames: Object.keys(rule.parameters),
-        instances: [],
-      } as unknown as InventoryItem,
-      rule,
-      catalog,
-    );
+    // An unused entry can still be checked against the target catalog.
+    validate({
+      master: { library: library!, cell: cell!, view: "" },
+      pinNames: [...Object.keys(rule.pins), ...rule.omitPins],
+      parameterNames: Object.keys(rule.parameters),
+      instances: [],
+    }, rule);
   }
-  const merged = mergeMappingTables(existing, table);
+  const previous = MappingTableSchema.parse(existing);
+  const changes = Object.entries(table.devices).flatMap(([device, after]) => {
+    const hasRule = Object.hasOwn(previous.devices, device);
+    const before = previous.devices[device];
+    if (hasRule && stable(before) === stable(after)) return [];
+    return [{ device, ...(hasRule ? { before } : {}), after }];
+  });
   return {
-    table: merged,
-    changed: Object.keys(table.devices).filter(
-      (key) =>
-        stable(MappingTableSchema.parse(existing).devices[key]) !==
-        stable(table.devices[key]),
-    ),
+    table: mergeMappingTables(previous, table),
+    changes,
+    changed: changes.map(change => change.device),
     unresolved: [],
   };
 }
@@ -263,6 +317,8 @@ export function projectMappings(
     inventory = scanDesign(source),
     table = MappingTableSchema.parse(tableInput);
   const mappings = new Map<string, Mapping>();
+  const sourceInstances = new Map(source.instances.map(instance => [instance.id, instance]));
+  const unmappedInstances = new Set<string>();
   const omittedInstances = new Set<string>(),
     omittedPins = new Map<string, Set<string>>();
   const disabled = new Set(source.instances.filter(i=>i.properties.some(p=>p.name==='nlAction' && p.value==='ignore')).map(i=>i.id));
@@ -281,15 +337,18 @@ export function projectMappings(
     if ((configured===undefined||configured===null) && unmappedDeviceMode==='error')
       throw new BackendError('UNMAPPED_DEVICE', `No mapping configured for ${key}`, {device:key,instances:item.instances.map(i=>i.id)});
     const rule = configured ?? DeviceRuleSchema.parse({symbol:'generic-box'});
-    checkRule(item, rule, catalog);
+    checkRule(item, rule, catalog, sourceInstances);
     for (const inst of item.instances) {
       if ("omit" in rule || isolatedPorts.has(inst.id) || (options.disabledInstances==='omit' && disabled.has(inst.id))) omittedInstances.add(inst.id);
       else {
+        if (configured == null) unmappedInstances.add(inst.id);
         omittedPins.set(inst.id, new Set(rule.omitPins));
         mappings.set(inst.id, {
           symbol: rule.symbol,
           pins: rule.symbol === 'generic-box' ? Object.fromEntries((inst.pinNames ?? item.pinNames).map(p=>[p,p])) : rule.pins,
           parameters: rule.parameters,
+          ...(rule.externalSimulator ? {externalSimulator:rule.externalSimulator} : {}),
+          ...(rule.externalName ? {externalName:rule.externalName} : {}),
         });
       }
     }
@@ -314,6 +373,9 @@ export function projectMappings(
     const symbol = structuredClone(
       source.symbols.find((s) => s.id === inst.symbolId)!,
     );
+    // Earlier v1 exporters recorded the same per-master fact only as a warning.
+    if (source.warnings.includes(`Symbol ${symbol.id} contains nested instances/mosaics not exported`))
+      symbol.containsNestedGraphics = true;
     symbol.id = `projected:${inst.id}`;
     symbol.terminals = symbol.terminals.filter((t) => !omit.has(t.name));
     inst.symbolId = symbol.id;
@@ -364,14 +426,16 @@ export function projectMappings(
   snapshot.omittedAttachments = attachments.filter((a) => nets.has(a.netId));
   snapshot.omittedPortInterfaces = source.terminals.filter(t=>t.pins.length>0&&t.pins.every(p=>p.instanceId&&isolatedPorts.has(p.instanceId)))
     .map(t=>({name:t.name,netId:t.netId,direction:t.direction}));
+  const simplified = omittedInstances.size > 0 || [...omittedPins.values()].some(p => p.size > 0);
+  // These backlinks describe the complete saved OA view.
+  if (simplified) delete snapshot.nativeConnectivity;
   validateSnapshot(snapshot);
   return {
     snapshot,
     mappings,
+    unmappedInstances,
     report: {
-      simplified:
-        omittedInstances.size > 0 ||
-        [...omittedPins.values()].some((p) => p.size > 0),
+      simplified,
       omittedInstances: [...omittedInstances],
       isolatedPortMode,
       isolatedPorts: [...isolatedPorts],

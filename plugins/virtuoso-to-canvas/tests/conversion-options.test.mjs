@@ -112,7 +112,7 @@ test('direct horizontal shunt capacitor uses a short upward pin connection',asyn
   const nonGround=await convertDesign(source,mappings,{runtime,scale:140});
   assert.equal(nonGround.project.documents[0].instances.find(i=>i.reference==='C1').placement.position.y,420);
 });
-test('shared MOS D/S/B uses a single outer rail and hides supply bulk route',async()=>{
+test('shared MOS D/S/B keeps a dashed body-to-rail connection, including supplies',async()=>{
   const mapping={version:1,devices:{'analogLib/nmos':{symbol:'nmos',pins:{D:'D',S:'S',B:'B',G:'G'},parameters:{}}}};
   for(const grounded of [false,true]) {
     const source=fixture(),mos=source.instances[0];
@@ -138,23 +138,24 @@ test('shared MOS D/S/B uses a single outer rail and hides supply bulk route',asy
       wire('gate','GATE',[[0,-0.25],[0,-0.5]])];
     const result=await convertDesign(source,mapping,{runtime,scale:140});
     assert.deepEqual(result.report.sdbTemplates,[{sourceId:'M1',netId:'TIE',
-      mode:grounded?'source-drain-only':'body-to-rail'}]);
+      mode:'body-to-rail'}]);
     const doc=result.project.documents[0],instance=doc.instances.find(i=>i.reference==='M1');
     const net=doc.nets.find(n=>n.terminals.some(t=>t.instanceId===instance.id&&t.pinName==='D'));
     assert.deepEqual(new Set(net.terminals.filter(t=>t.instanceId===instance.id).map(t=>t.pinName)),new Set(['D','S','B']));
     const bulkRoutes=doc.routes.filter(r=>r.netId===net.id&&
       (r.start.instanceId===instance.id&&r.start.pinName==='B'||
        r.legs.some(leg=>leg.to.endpoint?.instanceId===instance.id&&leg.to.endpoint.pinName==='B')));
-    assert.equal(bulkRoutes.length,grounded?0:1);
+    assert.equal(bulkRoutes.length,1);
+    assert.equal(bulkRoutes[0].presentation,"bulk-dashed");
     if(!grounded) {
       const resolver=resolverFor(result.project);
       const points=resolveRouteGeometry(doc,resolver,bulkRoutes[0]).centerline;
       assert(points.length>=2&&points.every(point=>point.x===points[0].x));
     } else {
-      const all=await convertDesign(source,mapping,{runtime,scale:140,
-        presentation:{...result.report.presentation,bulkVisibility:'all'}});
-      assert(all.report.hiddenBulkPins.some(pin=>pin.sourceId==='M1'));
-      assert.equal(all.project.documents[0].routes.filter(r=>r.presentation==='bulk-dashed').length,0);
+      const hidden=await convertDesign(source,mapping,{runtime,scale:140,
+        presentation:{...result.report.presentation,bulkVisibility:'hide-power-ground'}});
+      assert(hidden.report.hiddenBulkPins.some(pin=>pin.sourceId==='M1'));
+      assert.equal(hidden.project.documents[0].routes.filter(r=>r.presentation==='bulk-dashed').length,0);
     }
   }
 });

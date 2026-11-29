@@ -8,6 +8,7 @@ import {
   prepareMappings, validateSnapshot, saveMappings, scanDesign, MappingTableSchema, DeviceRuleSchema,
   resolveUserConfig, z,
 } from "../../virtuoso-import/core/index.js";
+import { ScaleSchema } from "../../virtuoso-import/core/user-config.js";
 import { loadCatalog, loadFullCatalog } from "../../virtuoso-import/adapter/index.js";
 import { protocolEvent, renderScanResult, renderMappingApplied, renderConfigResult, renderExportComplete, renderExportFailure } from "./skill-protocol.js";
 
@@ -21,7 +22,7 @@ const EditSchema = z.strictObject({
   rule: DeviceRuleSchema.nullable(),
 });
 const ExportOptionsSchema = z.strictObject({
-  scale: z.number().finite().positive(),
+  scale: ScaleSchema,
   busMode: z.enum(["reject", "bundled"]),
   disabledInstances: z.enum(["keep", "omit"]),
   isolatedPorts: z.enum(["keep", "omit"]),
@@ -255,7 +256,7 @@ async function exportDesign(source: string, flags: Record<string, string>, mappi
     throw Object.assign(new Error("Project filename must be a simple NAME.icproj.json"), {code: "ARGUMENT_ERROR"});
   await assertNewProjectFiles(output, projectFile, replace);
   const options = ExportOptionsSchema.parse({
-    scale: Number(flags["--scale"]),
+    scale: flags["--scale"] === "auto" ? "auto" : Number(flags["--scale"]),
     busMode: flags["--bus-mode"],
     disabledInstances: flags["--disabled-instances"],
     isolatedPorts: flags["--isolated-ports"],

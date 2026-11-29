@@ -6,12 +6,13 @@ import os from "node:os";
 import path from "node:path";
 import { CanvasRefusedError, runLocal, type CanvasMcp, type LocalResult } from "../../canvas-local/index.js";
 import { BackendError } from "../core/index.js";
+import {bindModelLibrary,verifyModelLibrary,libraryFormat,checkModelExport} from "./model-library.js";
 
 export interface CanvasCheck {
   /** The Project as Canvas exports it, at its current file version. */
   project: any;
   svg: string;
-  validation: Record<string, unknown> & { counts: unknown };
+  validation: Record<string, unknown> & { counts: unknown; erc: Diagnostic[]; netlistDiagnostics: Diagnostic[]; netlist: {status?: string} };
   blocking: boolean;
   warnings: boolean;
 }
@@ -29,6 +30,7 @@ interface ConversionReport {
   omittedPortInterfaces?: Array<{ targetNetId?: string }>;
   /** The Canvas MCP whose symbols the converter drew with. */
   canvasSymbols?: { canvasMcp?: string };
+  retainedNetEndpoints?: Array<{id:string; terminals:Array<{instanceId:string; pinName:string}>}>;
 }
 
 function expectOk(result: LocalResult): any {
@@ -71,7 +73,7 @@ function classify(diagnostics: Diagnostic[], project: any, report: ConversionRep
   };
 }
 
-export async function checkWithCanvas(project: any, report: ConversionReport, mcp: CanvasMcp): Promise<CanvasCheck> {
+export async function checkWithCanvas(project: any, report: ConversionReport, mcp: CanvasMcp, modelLibrary?:unknown): Promise<CanvasCheck> {
   const workspace = await mkdtemp(path.join(os.tmpdir(), "virtuoso-to-canvas-check-"));
   try {
     await writeFile(path.join(workspace, "project.icproj.json"), JSON.stringify(project));
@@ -82,12 +84,19 @@ export async function checkWithCanvas(project: any, report: ConversionReport, mc
       ...(instanceIds.length ? [{ tool: "apply_actions", args: { actions: [{ kind: "arrange-labels", instanceIds, includeManual: true }] } }] : []),
       { tool: "verify", args: {} },
       { tool: "inspect", args: { target: { kind: "diagnostics" } } },
-      { tool: "netlist_code", args: { action: "read" } },
+      { tool: "netlist_code", args: { action: "read", ...(modelLibrary!==undefined?{format:libraryFormat(modelLibrary)}:{}) } },
       { tool: "render", args: {} },
       { tool: "export_file", args: { artifact: "project", outputPath: exported } },
     ];
     let results: LocalResult[];
     try {
+      if(modelLibrary!==undefined){
+        const [upgraded]=await runLocal(mcp,workspace,[{tool:"export_file",args:{artifact:"project",outputPath:exported}}]);
+        expectOk(upgraded!);
+        const portable=JSON.parse(await readFile(exported,"utf8"));
+        bindModelLibrary(portable,modelLibrary);
+        await writeFile(path.join(workspace,"project.icproj.json"),JSON.stringify(portable));
+      }
       results = await runLocal(mcp, workspace, calls);
     } catch (error) {
       if (!(error instanceof CanvasRefusedError)) throw error;
@@ -100,18 +109,40 @@ export async function checkWithCanvas(project: any, report: ConversionReport, mc
     const verified = byTool("verify");
     const diagnostics: Diagnostic[] = byTool("inspect").items ?? [];
     const netlist = byTool("netlist_code").netlist;
+    if(modelLibrary!==undefined)checkModelExport(netlist);
     const rendered = results.find((r) => r.tool === "render")!;
     expectOk(rendered);
     const svg = rendered.content.find((block) => block.mimeType === "image/svg+xml");
     if (!svg?.data) throw new BackendError("CANVAS_CHECK_FAILED", "Canvas render returned no SVG");
     byTool("export_file");
     const checked = JSON.parse(await readFile(exported, "utf8"));
+    if(modelLibrary!==undefined)verifyModelLibrary(checked,modelLibrary);
+    const nets = report.retainedNetEndpoints ?? [];
+    if (report.retainedNetEndpoints) {
+      const actualIds = (checked.documents[0].nets ?? []).map((n: {id:string}) => n.id).sort();
+      const expectedIds = nets.map(n => n.id).sort();
+      if (JSON.stringify(actualIds) !== JSON.stringify(expectedIds))
+        throw new BackendError("CONNECTIVITY_MISMATCH", "Canvas read back a different set of nets");
+    }
+    // Reopen the exported artifact. Portable files store route anchors and can
+    // inherit instance parameters, so their JSON isn't a terminal membership table.
+    await writeFile(path.join(workspace, "project.icproj.json"), JSON.stringify(checked));
+    const reads = nets.length ? await runLocal(mcp, workspace,
+      nets.map(n => ({tool:"inspect", args:{target:{kind:"net", id:n.id}}}))) : [];
+    const membership = (pins: Array<{instanceId:string; pinName:string}>) =>
+      pins.map(p => JSON.stringify([p.instanceId, p.pinName])).sort();
+    for (const [index, net] of nets.entries()) {
+      const readback = expectOk(reads[index]!);
+      if (JSON.stringify(membership(readback.terminals)) !== JSON.stringify(membership(net.terminals)))
+        throw new BackendError("CONNECTIVITY_MISMATCH", "Canvas read back different endpoints for net " + net.id);
+    }
     const classes = classify(diagnostics, project, report);
     const blocking = classes.blockingErc.length + classes.blockingVisual.length > 0;
     // Local mode changes with each MCP release; name the one the symbols came from.
     const testedWith = report.canvasSymbols?.canvasMcp ?? null;
     const validation = {
       canvasMcp: mcp.version, testedWithCanvasMcp: testedWith,
+      retainedConnectivityReadback: report.retainedNetEndpoints ? "passed" : "not-run",
       ...(testedWith && testedWith !== mcp.version ? { canvasMcpWarning:
         `Converted with Canvas MCP ${testedWith} symbols, checked with ${mcp.version}; results may differ` } : {}),
       opened: connected.mode, projectFileVersion: checked.schemaVersion,

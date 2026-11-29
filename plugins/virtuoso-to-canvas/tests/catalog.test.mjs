@@ -8,7 +8,7 @@ test('full catalog covers the pinned Canvas symbols without claiming conversion 
   const catalog=await loadFullCatalog({root});
   assert.deepEqual(catalog.symbols.map(s=>s.id).sort(),loadCanvasSymbols().symbols.map(s=>s.symbolId).sort());
   assert(catalog.symbols.length>100);
-  assert.equal(catalog.symbols.filter(s=>s.conversion==='supported').length,12);
+  assert.equal(catalog.symbols.filter(s=>s.conversion==='supported').length,20);
   for(const symbol of ['npn','pnp']) {
     const entry=catalog.symbols.find(s=>s.id===symbol);
     assert.equal(entry.conversion,'supported');

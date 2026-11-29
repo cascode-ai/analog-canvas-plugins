@@ -66,7 +66,17 @@ export function trimBulkRoutes(doc,resolver) {
         replace(main,main.start,endpoint,[...qs.slice(0,j),p]),
         replace(main,endpoint,routeEnd(main),[p,...qs.slice(j)],id));
     }
-    doc.routes[doc.routes.indexOf(bulk)]=replace(bulk,start,endpoint,[...ps.slice(0,i),p]);
+    const trimmed = replace(bulk,start,endpoint,[...ps.slice(0,i),p]);
+    doc.routes[doc.routes.indexOf(bulk)] = trimmed;
+    // A generated body stub labels its tip. Keep that label on the new tip
+    // when a nearby conductor shortens the stub and replaces its last leg.
+    for (const {anchor} of doc.annotations) {
+      if (anchor.kind === 'route' && anchor.routeId === bulk.id && anchor.t === 1 &&
+          anchor.legId === bulk.legs.at(-1).id) {
+        anchor.legId = trimmed.legs.at(-1).id;
+        anchor.fallbackPosition = {...p};
+      }
+    }
     doc.revision++;
     changes.push({routeId:bulk.id,mainRouteId:main.id,contact:p,removedLength:walk-best.along});
   }

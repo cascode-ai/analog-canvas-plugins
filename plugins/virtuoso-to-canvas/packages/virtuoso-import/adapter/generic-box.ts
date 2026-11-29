@@ -1,4 +1,6 @@
-import {digest, type Snapshot, type Mapping} from '../core/index.js';
+import {BackendError, digest, stable, type Snapshot, type Mapping} from '../core/index.js';
+import {boxTerminalOrder, externalName, type ExternalNameSource} from '../core/gate-interface.js';
+import {boundBoxArtwork, boxArtwork, describeShapes, sourceArtwork} from './source-symbol.js';
 
 type Side = 'west'|'east'|'north'|'south';
 export interface ExternalSubcircuitDefinition {
@@ -48,16 +50,17 @@ function artworkSide(shapes: unknown, p: [number,number]) {
   if (!Array.isArray(shapes)) return undefined;
   const near=(a:number[],b:number[])=>Math.hypot(a[0]!-b[0]!,a[1]!-b[1]!)<1e-6;
   for (const shape of shapes) {
-    if (shape.layer!=='device' || !Array.isArray(shape.points)) continue;
+    if (shape?.layer!=='device' || !Array.isArray(shape.points)) continue;
     const points=shape.points as number[][];
     for (const [end,other] of [[points[0],points[1]],[points.at(-1),points.at(-2)]]) {
-      if (!end || !other || !near(end,p)) continue;
+      if (!Array.isArray(end) || !Array.isArray(other) || !near(end,p)) continue;
       const dx=end[0]!-other[0]!,dy=end[1]!-other[1]!;
       if (Math.abs(dx)>1e-6 && Math.abs(dy)<1e-6) return dx>0?'east':'west';
       if (Math.abs(dy)>1e-6 && Math.abs(dx)<1e-6) return dy>0?'north':'south';
     }
   }
-  const bodies=shapes.filter(s=>s.layer==='device' && s.type==='rect' && Array.isArray(s.bbox));
+  const bodies=shapes.filter(s=>s?.layer==='device' && s.type==='rect' &&
+    Array.isArray(s.bbox) && s.bbox.length===2 && s.bbox.every((p:unknown)=>Array.isArray(p) && p.length===2 && p.every(Number.isFinite)));
   bodies.sort((a,b)=>(b.bbox[1][0]-b.bbox[0][0])*(b.bbox[1][1]-b.bbox[0][1])-(a.bbox[1][0]-a.bbox[0][0])*(a.bbox[1][1]-a.bbox[0][1]));
   const b=bodies[0]?.bbox;
   if (!b) return undefined;
@@ -65,18 +68,27 @@ function artworkSide(shapes: unknown, p: [number,number]) {
     {side:'south',d:Math.abs(p[1]-b[0][1])},{side:'north',d:Math.abs(p[1]-b[1][1])}].sort((a,b)=>a.d-b.d)[0]!.side;
 }
 
-export function createGenericBoxes(snapshot: Snapshot, mappings: Map<string,Mapping>, scale: number) {
-  const definitions: ExternalSubcircuitDefinition[] = [];
-  const instances: Record<string,{definitionId:string; label:string}> = {};
+// Every instance of one OA master calls the same subcircuit, so they share one declaration
+// under its netlist name. Each instance still draws its own evaluated artwork or box layout.
+export function createGenericBoxes(snapshot: Snapshot, mappings: Map<string,Mapping>, scale: number, unmappedInstances?: ReadonlySet<string>) {
+  const definitions = new Map<string,ExternalSubcircuitDefinition>();
+  const instances: Record<string,{definitionId:string; label:string; sourceArtwork:boolean; boundBox:boolean; reason:string;
+    shapes:ReturnType<typeof describeShapes>; externalName:string; externalNameSource:ExternalNameSource;
+    terminalOrderSource:'cdf'|'master'}> = {};
+  const symbols:Record<string,BlockSymbol> = {};
+  const components:Array<ReturnType<typeof boxArtwork> | NonNullable<ReturnType<typeof sourceArtwork>['component']>> = [];
   for (const inst of snapshot.instances) {
     const mapping=mappings.get(inst.id)!;
     if (mapping.symbol !== 'generic-box') continue;
     const master=snapshot.symbols.find(s=>s.id===inst.symbolId)!;
-    const definitionId='box-'+digest([inst.library,inst.cell,inst.id]).slice(0,20);
-    const sourceTerminals=[...master.terminals];
+    const definitionId='box-'+digest([inst.library,inst.cell]).slice(0,20);
+    const masterTerminals=[...master.terminals];
     for (const t of inst.terminals) {
-      if (!sourceTerminals.some(p=>p.name===t.name)) sourceTerminals.push(t);
+      if (!masterTerminals.some(p=>p.name===t.name)) masterTerminals.push(t);
     }
+    const {name, source: externalNameSource}=externalName(inst,mapping);
+    const {order, source: terminalOrderSource}=boxTerminalOrder(inst,masterTerminals.map(t=>t.name),mapping.externalSimulator);
+    const sourceTerminals=order.map(pin=>masterTerminals.find(t=>t.name===pin)!);
     const terminals=sourceTerminals.map((t,index)=>{
       const direction=inst.terminals.find(p=>p.name===t.name)?.direction ?? t.direction;
       return {id:'pin-'+index,name:t.name,direction: direction==='input'?'input' as const:direction==='output'?'output' as const:direction==='inputOutput'?'inout' as const:'passive' as const};
@@ -104,11 +116,27 @@ export function createGenericBoxes(snapshot: Snapshot, mappings: Map<string,Mapp
     const width=Math.ceil(Math.max(100,depth('west')+depth('east')+20,topBand+20)/20)*20;
     const sideBand=Math.max(groups.west!.length,groups.east!.length)*40;
     const height=Math.ceil(Math.max(80,2*Math.max(depth('north'),depth('south'))+sideBand+20)/20)*20;
-    definitions.push({id:definitionId,name:(inst.cell.slice(0,80)+'_'+digest([inst.library,inst.id]).slice(0,12)),terminals,
-      formalParameters:[],interfaceStatus:'declared',presentation:{minimumBodySize:{width,height},pinPlacements}});
-    mapping.symbol=externalSubcircuitSymbolId(definitionId);
-    instances[inst.id]={definitionId,label:inst.cell};
+    const declared:ExternalSubcircuitDefinition={id:definitionId,name,terminals,
+      formalParameters:[],interfaceStatus:'declared',presentation:{minimumBodySize:{width,height},pinPlacements}};
+    const previous=definitions.get(definitionId);
+    if (previous && stable([previous.name,previous.terminals])!==stable([name,terminals]))
+      throw new BackendError('EXTERNAL_INTERFACE_CONFLICT',`External interface differs across instances of ${inst.library}/${inst.cell}`,
+        {instanceId:inst.id, master:`${inst.library}/${inst.cell}`});
+    const definition=previous ?? declared;
+    definitions.set(definitionId,definition);
+    // A master evaluated with another pin layout keeps its own box, bound to the shared declaration.
+    const boundBox=Boolean(previous) && stable(previous!.presentation)!==stable(declared.presentation);
+    const box=boundBox ? {...blockSymbol(declared), id:'virtuoso-box-'+digest([definitionId,declared.presentation]).slice(0,24)}
+      : blockSymbol(definition);
+    const artwork=unmappedInstances?.has(inst.id) ? sourceArtwork(master,inst,scale,definition,box) : undefined;
+    const layout=artwork?.layout ?? box;
+    components.push(artwork?.component ?? (boundBox ? boundBoxArtwork(definition,declared,box) : boxArtwork(definition,box)));
+    symbols[layout.id]=layout;
+    mapping.symbol=layout.id;
+    instances[inst.id]={definitionId,label:inst.cell,sourceArtwork:Boolean(artwork?.component),
+      boundBox:boundBox && !artwork?.component,
+      reason:artwork?.reason ?? 'explicit-box', shapes:artwork?.shapes ?? describeShapes(master,'explicit-box'),
+      externalName:name, externalNameSource, terminalOrderSource};
   }
-  const symbols=Object.fromEntries(definitions.map(d=>{const symbol=blockSymbol(d);return [symbol.id,symbol];}));
-  return {definitions,instances,symbols};
+  return {definitions:[...definitions.values()],instances,symbols,components};
 }

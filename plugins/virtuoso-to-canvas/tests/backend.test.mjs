@@ -35,6 +35,27 @@ function approved(s = fixture()) {
   }).package;
 }
 
+test("top-level shapes report decorative ink and unconsumed text without marking wire dots or net names lost", async () => {
+  const source = fixture();
+  const ellipse = {type: "ellipse", bbox: [[-0.01, 0.365], [0.01, 0.385]]};
+  source.shapes.push(
+    {...ellipse, id: "junction-dot", layer: "wire", netId: "VIN"},
+    {...ellipse, id: "decoration", layer: "drawing", netId: null},
+    {...ellipse, id: "unattached-dot", layer: "wire", netId: "VIN", bbox: [[19, 20], [21, 22]]},
+    {id: "free-note", type: "label", layer: "drawing", netId: null, position: [1, 2], text: "calibration"},
+    {id: "property", type: "textDisplay", layer: "annotate", netId: "VIN", position: [2, 3], text: "bias"},
+    {id: "attached-note", type: "label", layer: "wire", netId: "VIN", position: [0, 0.4], text: "probe here"},
+    {id: "no-position", type: "label", layer: "wire", netId: "GND", text: "GND"},
+  );
+  const result = await convertDesign(source, approved(source), {runtime});
+  assert.deepEqual(result.report.unconvertedShapes, ["decoration", "unattached-dot", "free-note", "property", "attached-note", "no-position"]);
+  assert(result.report.replacedNetLabels.some(label => label.sourceId === "label-in"));
+  const doc = result.project.documents[0];
+  const groundNet = doc.nets.find(n => n.terminals.some(t => t.pinName === "2"));
+  assert(doc.annotations.some(a => a.kind === "net-label" && a.netId === groundNet.id),
+    "the GND label has a Project annotation");
+});
+
 test("scan preserves source, instance expressions and simulator evidence", () => {
   const s = fixture(),
     before = structuredClone(s),

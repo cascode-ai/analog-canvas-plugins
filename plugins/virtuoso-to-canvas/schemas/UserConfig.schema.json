@@ -10,8 +10,16 @@
       "type": "object",
       "properties": {
         "scale": {
-          "type": "number",
-          "exclusiveMinimum": 0
+          "anyOf": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "string",
+              "const": "auto"
+            }
+          ]
         },
         "busMode": {
           "type": "string",

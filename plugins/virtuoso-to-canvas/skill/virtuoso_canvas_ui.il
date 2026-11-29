@@ -950,7 +950,7 @@ procedure(VCUIBuildForm()
                 list(hiCreateButton(?name 'VCUICurrent ?buttonText "Current" ?callback "VCUIRefreshSource()") 780:42 100:28)
                 list(hiCreateButton(?name 'VCUIScan ?buttonText "Scan devices" ?callback "VCUIStartScan()") 20:80 150:30)
                 list(hiCreateLabel(?name 'VCUISummary ?labelText "No scan yet") 185:83 690:23)
-                list(hiCreateLabel(?name 'VCUIMappingTitle ?labelText "DEVICE MAPPINGS  |  Unmapped devices use a generic box") 20:125 860:22)
+                list(hiCreateLabel(?name 'VCUIMappingTitle ?labelText "DEVICE MAPPINGS  |  Unmapped devices use source artwork or a box") 20:125 860:22)
                 list(hiCreateReportField(
                     ?name 'VCUIDevices
                     ?headers list(

@@ -1,7 +1,9 @@
 import { BackendError, z } from "./contracts.js";
 
+export const ScaleSchema = z.union([z.number().finite().positive(), z.literal("auto")]);
+
 const ConversionOverridesSchema = z.strictObject({
-  scale: z.number().finite().positive().optional(),
+  scale: ScaleSchema.optional(),
   busMode: z.enum(["reject", "bundled"]).optional(),
   disabledInstances: z.enum(["keep", "omit"]).optional(),
   isolatedPorts: z.enum(["keep", "omit"]).optional(),
@@ -28,7 +30,7 @@ export const UserConfigSchema = z.strictObject({
 export const ResolvedUserConfigSchema = z.strictObject({
   version: z.literal(1),
   conversion: z.strictObject({
-    scale: z.number().finite().positive(),
+    scale: ScaleSchema,
     busMode: z.enum(["reject", "bundled"]),
     disabledInstances: z.enum(["keep", "omit"]),
     isolatedPorts: z.enum(["keep", "omit"]),
@@ -67,7 +69,7 @@ export const DEFAULT_USER_CONFIG: ResolvedUserConfig =
       caseSensitive: false,
       powerNets: ["VDD", "VDD!", "VCC", "VCC!", "AVDD", "DVDD", "PVDD", "VDDIO", "VDDA", "VDDD"],
       groundNets: ["GND", "GND!", "VSS", "VSS!", "AGND", "DGND", "PGND", "AVSS", "DVSS", "VSSA", "VSSD", "0"],
-      bulkVisibility: "hide-power-ground",
+      bulkVisibility: "all",
       plainLabels: false,
       showInstanceNames: true,
       decorateOpenEnds: true,
