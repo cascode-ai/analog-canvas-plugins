@@ -147,8 +147,8 @@ def native_names(cell):
 
 
 def prepare(source, profile, library):
-    if source.get("schema") != "analog-canvas-eda-source-v1" or source.get("rejected"):
-        raise ValueError("Expected a complete analog-canvas-eda-source-v1 export")
+    if source.get("schema") != "analog-canvas-eda-source-v2" or source.get("rejected"):
+        raise ValueError("Expected a complete analog-canvas-eda-source-v2 export")
     validate_profile(profile)
     cells = copy.deepcopy(source["circuits"])
     for cell in cells:
@@ -205,7 +205,7 @@ def prepare(source, profile, library):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     inputs = parser.add_mutually_exclusive_group(required=True)
-    inputs.add_argument("--source", type=Path, action="append", help="Public eda-source v1 JSON (repeat for batch)")
+    inputs.add_argument("--source", type=Path, action="append", help="Public eda-source v2 JSON (repeat for batch)")
     inputs.add_argument("--project", type=Path, help="Canvas Project file to open with the local MCP")
     parser.add_argument("--document", action="append", help="Exact Canvas document ID for --project")
     parser.add_argument("--profile", type=Path, default=Path(__file__).resolve().parents[1] / "hes.json")
