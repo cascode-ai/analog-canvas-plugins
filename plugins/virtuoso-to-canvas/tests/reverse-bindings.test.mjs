@@ -209,7 +209,7 @@ test("the Bridge process map can distinguish neither two OA masters with one dev
     ],
   }));
   const projection = {
-    schema: "analog-canvas-eda-source-v1",
+    schema: "analog-canvas-eda-source-v2",
     circuits: [{ cellName: "exported_alias", sourceDocumentId: "main", instances: items }],
   };
   const result = checkBridgeDeviceKeys(b, projection);
@@ -253,7 +253,7 @@ test("Bridge rejects stale polarity, class, invocation and model after matching 
     };
   const check = (override = {}) =>
     checkBridgeDeviceKeys(b, {
-      schema: "analog-canvas-eda-source-v1",
+      schema: "analog-canvas-eda-source-v2",
       circuits: [{ sourceDocumentId: "main", cellName: "demo", instances: [{ ...part, ...override }] }],
     });
   assert.equal(check().deviceKeysCompatible, true);
@@ -272,11 +272,56 @@ test("Bridge rejects stale polarity, class, invocation and model after matching 
   // The symbol and electrical definition contradict each other. Neither can justify a process key.
   p.componentDefinitions[0].electrical.mosBulkClass = "pmos";
   const unproven = checkBridgeDeviceKeys(readReverseBindings(p), {
-    schema: "analog-canvas-eda-source-v1",
+    schema: "analog-canvas-eda-source-v2",
     circuits: [{ sourceDocumentId: "main", cellName: "demo", instances: [part] }],
   });
   assert.equal(unproven.deviceKeysCompatible, false);
   assert.equal(unproven.unresolved[0].reason, "current-mos-polarity-unverified");
+});
+test("a Cell call keys the master it was converted from, and a call of anything else does not", () => {
+  const e = evidence(),
+    target = { kind: "subcircuit", childDocumentId: "child" };
+  e.instances = e.instances.slice(0, 1);
+  e.instances[0].canvasIdentity = { symbolId: "block", target };
+  const p = project(e);
+  p.componentDefinitions.push({ symbol: { id: "block", pins: [{ name: "1" }, { name: "2" }] } });
+  p.documents[0].instances = [{ id: "part-R1", type: "block", name: "X1", target }];
+  // The call's pins are the called Cell's Pins.
+  const pins = ["1", "2"].map((name) => ({ id: "pin-" + name, name, interfaceInstanceIds: [] }));
+  p.documents.push({ id: "child", name: "divider", instances: [], netlist: { terminals: pins } });
+  const b = readReverseBindings(p);
+  const called = { kind: "cell", name: "divider", documentId: "child", terminals: ["1", "2"] };
+  const call = {
+    id: "part-R1",
+    deviceClass: "subcircuit",
+    sourceTarget: "divider",
+    sourceInvocationKind: "subcircuit",
+    sourceSubcircuit: called,
+    nodes: [
+      { sourcePinName: "1", pinName: "1" },
+      { sourcePinName: "2", pinName: "2" },
+    ],
+  };
+  const check = (override = {}) =>
+    checkBridgeDeviceKeys(b, {
+      schema: "analog-canvas-eda-source-v2",
+      circuits: [{ sourceDocumentId: "main", cellName: "edited", instances: [{ ...call, ...override }] }],
+    });
+  const ok = check();
+  assert.equal(ok.deviceKeysCompatible, true, JSON.stringify(ok.unresolved));
+  assert.equal(ok.instances[0].deviceKey, "subcircuit:divider");
+  assert.deepEqual(ok.instances[0].master, { library: "analogLib", cell: "res", view: "symbol" });
+  assert.deepEqual(ok.instances[0].bridgePins, { 1: "PLUS", 2: "MINUS" });
+  for (const override of [
+    { sourceSubcircuit: { ...called, documentId: "another-cell" } },
+    { sourceSubcircuit: { ...called, kind: "external", definitionId: "child" } },
+    { sourceTarget: "renamed" },
+    { sourceInvocationKind: "primitive" },
+  ]) {
+    const r = check(override);
+    assert.equal(r.deviceKeysCompatible, false, JSON.stringify(override));
+    assert.deepEqual(r.unresolved, [{ documentId: "main", instanceId: "part-R1", reason: "projected-target-mismatch" }]);
+  }
 });
 test("CLI exposes unresolved bindings in a machine-readable offline bundle", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "vtc-reverse-"));

@@ -49,7 +49,7 @@ node dist/packages/cli/src/main.js reverse-bindings edited.icproj.json --out bin
 
 `bindings/reverse-bindings.json` lists each current instance by Cell ID and instance ID. A resolved entry gives the original OA library, cell, view, scalar member and pin aliases beside the current Canvas reference, placement, parameters and electrical target. The command checks the embedded Cell snapshot checksum and compares the saved identity to the live Project. Added parts require a new mapping. Removed parts are listed separately. Replacing a symbol or target, renaming an external declaration or changing a port marker's direction invalidates its previous mapping.
 
-Pass `--eda-source source.json` when you have an `analog-canvas-eda-source-v1` projection of the same Cell. The optional `bridge` result checks the projected device class, MOS polarity, invocation kind and target name against the current Project before checking whether each Bridge device key can select one OA master and pin map across the included Cells. An unverified class or target is listed under `unresolved`. The current Bridge chooses MOS targets by kind and other devices by class. Read its `conflicts` and `unresolved` lists before preparing a native import. The target PDK still supplies its pin offsets and parameter mapping. Canvas MCP 0.17.128 and 0.17.129 support Project export; obtaining the separate EDA projection requires an exporter that implements that format.
+Pass `--eda-source source.json` with Canvas's eda-source export of the same Cell (`analog-canvas-eda-source-v2`, Canvas MCP 0.17.131 or newer: File › Export › EDA Source… or `export_file` with `artifact: "eda-source"`). The optional `bridge` result checks the projected device class, MOS polarity, invocation kind and target name, or the subcircuit a call names, against the current Project before checking whether each Bridge device key can select one OA master and pin map across the included Cells. An unverified class or target is listed under `unresolved`. canvas-to-virtuoso chooses MOS targets by kind, a subcircuit call by `subcircuit:<name>` and other devices by class, so a standard cell's key gives back its original OA master. Read the `conflicts` and `unresolved` lists before preparing a native import. The target PDK still supplies its pin offsets and parameter mapping.
 
 ## Install
 
@@ -69,7 +69,7 @@ without network access.
    `/tools/virtuoso-to-canvas` directory.
 
    ```sh
-   unzip virtuoso-to-canvas-0.2.0-rc.1.zip -d /tools
+   unzip virtuoso-to-canvas-0.2.0-rc.2.zip -d /tools
    ```
 
 3. Check the runtimes. The converter needs Node.js 24 or newer and Python 3.9 or
