@@ -63,7 +63,7 @@ class WorkflowTest(unittest.TestCase):
             self.assertRaises(ValueError, run_batch, [source(), source("two")], backend, root)
             result = json.loads((Path(root) / "execution-status.json").read_text())
         self.assertFalse(result["passed"])
-            self.assertEqual(result["failures"][0]["cellName"], "two")
+        self.assertEqual(result["failures"][0]["cellName"], "two")
         self.assertNotIn(("open", None), backend.events)
 
     def test_legacy_execution_evidence_is_never_overwritten(self):
