@@ -1,8 +1,9 @@
 // What the registry derives from the listed manifests: the README plugin table
 // and the index that each merge publishes.
 import { isRegistered } from './folders.mjs'
+import { REPOSITORY_URL } from './github.mjs'
+import { latestRelease } from './versions.mjs'
 
-const REPOSITORY = 'https://github.com/cascode-ai/analog-canvas-plugins'
 export const TABLE_START = '<!-- plugins:start -->'
 export const TABLE_END = '<!-- plugins:end -->'
 
@@ -14,8 +15,10 @@ export function withPluginTable(readme, manifests) {
   return readme.slice(0, start) + pluginTable(manifests) + readme.slice(end + TABLE_END.length)
 }
 
-export function buildIndex(manifests) {
-  return { indexVersion: 1, plugins: manifests.map(indexEntry) }
+// releases are this repository's GitHub Releases, which give each hosted
+// plugin its latest release: { version, download, sha256 }, or null.
+export function buildIndex(manifests, releases) {
+  return { indexVersion: 1, plugins: manifests.map(manifest => indexEntry(manifest, releases)) }
 }
 
 function pluginTable(manifests) {
@@ -34,15 +37,15 @@ function pluginTable(manifests) {
   ].join('\n')
 }
 
-function indexEntry(manifest) {
+function indexEntry(manifest, releases) {
   const { id, name, description, kind, runsIn, worksWith, maintainers } = manifest
   const entry = { id, name, description, kind, runsIn, worksWith: sortKeys(worksWith), maintainers }
   if (isRegistered(manifest)) return { ...entry, hosting: 'registered', source: manifest.source, install: manifest.install }
-  return { ...entry, hosting: 'hosted', version: manifest.version, source: sourceOf(manifest) }
+  return { ...entry, hosting: 'hosted', version: manifest.version, source: sourceOf(manifest), latest: latestRelease(id, releases) }
 }
 
 // Where a user reads about the plugin: its repository, or its folder here.
-const sourceOf = manifest => (isRegistered(manifest) ? manifest.source : `${REPOSITORY}/tree/main/plugins/${manifest.id}`)
+const sourceOf = manifest => (isRegistered(manifest) ? manifest.source : `${REPOSITORY_URL}/tree/main/plugins/${manifest.id}`)
 
 // Manifest text renders as plain text: Markdown and HTML characters are escaped.
 const escapeCell = text => text.replace(/[\\`*_[\]<>|~&]/g, '\\$&')

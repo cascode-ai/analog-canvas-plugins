@@ -1,0 +1,2 @@
+7350af2ae72c9b317fb29a7e4108c213059d8113e44c9a256bcb557a0f668b49  analog-canvas-mcp-server-0.0.1.tgz
+6678ac6ced96413b02a843adcbd2e1d007eb71114afdc3c377692306068bac38  analog-canvas-headless-0.0.1.mjs

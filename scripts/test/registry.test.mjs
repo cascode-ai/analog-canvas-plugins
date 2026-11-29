@@ -1,10 +1,14 @@
 // Behavior of the registry command, observed through its process: exit code,
-// messages, and the README and _site/index.json it writes into a fixture copy.
+// messages, and what it writes into a fixture copy (README, _site/index.json,
+// dist/). GitHub is a JSON file the command reads and writes in place of the API.
 import assert from 'node:assert/strict'
-import { execFile } from 'node:child_process'
-import { cp, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { execFile, execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { chmod, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
@@ -18,12 +22,16 @@ async function copyFixture(t, name) {
   return root
 }
 
-function registry(root, args = [], env = {}) {
+// The fake GitHub lives next to the fixture: { releases: [{ tag, prerelease, assets: [{ name, sha256 }] }] }.
+const githubFake = root => join(root, 'github-fake.json')
+
+async function registry(root, args = [], env = {}) {
+  if (!existsSync(githubFake(root))) await writeFile(githubFake(root), '{ "releases": [] }\n')
   return new Promise(resolve => {
     execFile(
       process.execPath,
       [command, '--root', root, ...args],
-      { env: { ...process.env, GITHUB_ACTIONS: '', ...env } },
+      { env: { ...process.env, GITHUB_ACTIONS: '', REGISTRY_GITHUB_FAKE: githubFake(root), ...env } },
       (error, stdout, stderr) =>
         resolve({ code: error ? error.code : 0, stdout: unixLines(stdout), stderr: unixLines(stderr) }),
     )
@@ -32,6 +40,14 @@ function registry(root, args = [], env = {}) {
 
 const unixLines = text => text.replaceAll('\r\n', '\n')
 const readIndex = async root => JSON.parse(await readFile(join(root, '_site/index.json'), 'utf8'))
+const sha256 = async path => createHash('sha256').update(await readFile(path)).digest('hex')
+// Read with Python's zipfile, an implementation independent of the one under test.
+const zipNames = path =>
+  execFileSync('python', ['-c', 'import sys, zipfile; print("\\n".join(sorted(zipfile.ZipFile(sys.argv[1]).namelist())))', path], {
+    encoding: 'utf8',
+  })
+    .split(/\r?\n/)
+    .filter(Boolean)
 
 test('builds index.json from the listed plugins, leaving archived ones out', async t => {
   const root = await copyFixture(t, 'valid')
@@ -66,6 +82,7 @@ test('builds index.json from the listed plugins, leaving archived ones out', asy
         hosting: 'hosted',
         version: '0.1.0',
         source: 'https://github.com/cascode-ai/analog-canvas-plugins/tree/main/plugins/sample-skill',
+        latest: null,
       },
     ],
   })
@@ -323,5 +340,508 @@ test('rejects an unknown option and prints the usage', async t => {
   const result = await registry(root, ['--fix'])
 
   assert.equal(result.code, 2)
-  assert.match(result.stderr, /^Usage: node scripts\/registry\.mjs \[--check\] \[--root <dir>\]$/m)
+  assert.match(result.stderr, /^Usage: node scripts\/registry\.mjs \[--check\] \[--base <commit>\] \[--root <dir>\]$/m)
+  assert.match(result.stderr, /^ {7}node scripts\/registry\.mjs --release \[--root <dir>\]$/m)
+})
+
+test('builds each hosted plugin in an isolated folder with the pinned Canvas, then packages it', async t => {
+  const root = await copyFixture(t, 'valid')
+
+  const result = await registry(root)
+
+  assert.equal(result.stderr, '')
+  assert.equal(result.code, 0)
+  assert.match(result.stdout, /^Built plugins\/sample-skill in isolation\.$/m)
+  const dist = join(root, 'dist/sample-skill-0.1.0')
+  assert.deepEqual(zipNames(join(dist, 'sample-skill-0.1.0.zip')), [
+    'sample-skill/LICENSE',
+    'sample-skill/README.md',
+    'sample-skill/canvas-plugin.json',
+    'sample-skill/skill/SKILL.md',
+  ])
+  assert.equal(
+    await readFile(join(dist, 'SHA256SUMS.txt'), 'utf8'),
+    `${await sha256(join(dist, 'sample-skill-0.1.0.zip'))}  sample-skill-0.1.0.zip\n`,
+  )
+})
+
+test('a changed Canvas asset fails before any plugin is built', async t => {
+  const root = await copyFixture(t, 'valid')
+  await writeFile(join(root, '.canvas/0.0.1/analog-canvas-headless-0.0.1.mjs'), 'export const fake = false\n')
+
+  const result = await registry(root)
+
+  assert.equal(result.code, 1)
+  assert.match(
+    result.stderr,
+    /^\.canvas\/0\.0\.1\/analog-canvas-headless-0\.0\.1\.mjs: canvas-asset: has SHA-256 [0-9a-f]{64}, not the 6678ac6c[0-9a-f]{56} that SHA256SUMS\.txt of Canvas MCP 0\.0\.1 lists\n1 problem; nothing was written\.\n$/,
+  )
+  assert.doesNotMatch(result.stdout, /Building/)
+})
+
+test('a lock digest that is not the release digest fails before any plugin is built', async t => {
+  const root = await copyFixture(t, 'valid')
+  const lock = JSON.parse(await readFile(join(root, 'canvas.lock.json'), 'utf8'))
+  await writeFile(join(root, 'canvas.lock.json'), `${JSON.stringify({ ...lock, sha256sums: '0'.repeat(64) })}\n`)
+
+  const result = await registry(root)
+
+  assert.equal(result.code, 1)
+  assert.match(
+    result.stderr,
+    /^canvas\.lock\.json: canvas-lock: pins SHA256SUMS\.txt of Canvas MCP 0\.0\.1 at 0{64}, but it has SHA-256 2e529288[0-9a-f]{56}\n1 problem; nothing was written\.\n$/,
+  )
+  assert.doesNotMatch(result.stdout, /Building/)
+})
+
+// Adds a hosted plugin with the given files ({ path: text }), by default as plugins/<id>/.
+async function addHostedPlugin(root, id, files, build, dir = join(root, 'plugins', id)) {
+  const manifest = {
+    id,
+    name: `Fixture ${id}`,
+    description: 'A hosted fixture plugin.',
+    kind: 'tool',
+    runsIn: 'Linux command line',
+    worksWith: {},
+    maintainers: ['octocat'],
+    version: '0.1.0',
+    build: { runtime: 'node', files: Object.keys(files), ...build },
+  }
+  const all = {
+    'canvas-plugin.json': `${JSON.stringify(manifest, null, 2)}\n`,
+    'README.md': `# ${id}\n\n## Install\n\nUnzip it.\n\n## Use with Canvas\n\nRun it.\n`,
+    LICENSE: 'MIT License\n',
+    ...files,
+  }
+  for (const [path, text] of Object.entries(all)) {
+    await mkdir(dirname(join(dir, path)), { recursive: true })
+    await writeFile(join(dir, path), text)
+  }
+  return dir
+}
+
+const runsInCheckout = (dir, script) => execFileSync(process.execPath, [script], { cwd: dir, encoding: 'utf8' })
+
+test('a plugin that reads a file outside its own folder fails its isolated build', async t => {
+  const root = await copyFixture(t, 'valid')
+  const dir = await addHostedPlugin(
+    root,
+    'reads-outside',
+    { 'check.mjs': "import { readFileSync } from 'node:fs'\nreadFileSync('../sample-skill/skill/SKILL.md')\n" },
+    { test: 'node check.mjs' },
+  )
+  runsInCheckout(dir, 'check.mjs')
+
+  const result = await registry(root)
+
+  assert.equal(result.code, 1)
+  assert.match(
+    result.stderr,
+    /^plugins\/reads-outside\/canvas-plugin\.json: isolated-build: the test command "node check\.mjs" exited with 1 in an isolated copy of plugins\/reads-outside\/; its output reports: Error: ENOENT.*\n1 problem; nothing was written\.\n$/,
+  )
+})
+
+test('a plugin that imports @icm/* fails its isolated build, even where the checkout could resolve it', async t => {
+  const root = await copyFixture(t, 'valid')
+  await mkdir(join(root, 'node_modules/@icm/project'), { recursive: true })
+  await writeFile(join(root, 'node_modules/@icm/project/package.json'), '{ "name": "@icm/project", "type": "module", "main": "index.js" }\n')
+  await writeFile(join(root, 'node_modules/@icm/project/index.js'), 'export const canvasSource = true\n')
+  const dir = await addHostedPlugin(
+    root,
+    'imports-canvas',
+    { 'check.mjs': "const scope = ['@', 'icm'].join('')\nawait import(`${scope}/project`)\n" },
+    { test: 'node check.mjs' },
+  )
+  runsInCheckout(dir, 'check.mjs')
+
+  const result = await registry(root)
+
+  assert.equal(result.code, 1)
+  assert.match(
+    result.stderr,
+    /^plugins\/imports-canvas\/canvas-plugin\.json: isolated-build: the test command "node check\.mjs" exited with 1 in an isolated copy of plugins\/imports-canvas\/; its output reports: .*ERR_MODULE_NOT_FOUND.*@icm\/project.*\n1 problem; nothing was written\.\n$/,
+  )
+})
+
+test('packages what the build command made, and names a files entry that matches nothing', async t => {
+  const root = await copyFixture(t, 'valid')
+  const make = "import { mkdirSync, writeFileSync } from 'node:fs'\nmkdirSync('out')\nwriteFileSync('out/tool.txt', 'built')\n"
+  await addHostedPlugin(root, 'makes-output', { 'make.mjs': make }, { build: 'node make.mjs', test: 'node --version', files: ['out/'] })
+
+  const built = await registry(root)
+
+  assert.equal(built.stderr, '')
+  assert.deepEqual(zipNames(join(root, 'dist/makes-output-0.1.0/makes-output-0.1.0.zip')), [
+    'makes-output/LICENSE',
+    'makes-output/README.md',
+    'makes-output/canvas-plugin.json',
+    'makes-output/out/tool.txt',
+  ])
+
+  const manifestPath = join(root, 'plugins/makes-output/canvas-plugin.json')
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+  await writeFile(manifestPath, JSON.stringify({ ...manifest, build: { ...manifest.build, files: ['out/', 'docs/'] } }))
+  const missing = await registry(root)
+
+  assert.equal(missing.code, 1)
+  assert.equal(
+    missing.stderr,
+    'plugins/makes-output/canvas-plugin.json: package: the files entries "docs/" match nothing after the build\n' +
+      '1 problem; nothing was written.\n',
+  )
+})
+
+// Commits the fixture's whole tree and returns the commit.
+function commit(root, message) {
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
+  if (!existsSync(join(root, '.git'))) {
+    git('init', '-q')
+    git('config', 'user.email', 'fixture@example.com')
+    git('config', 'user.name', 'Fixture')
+    git('config', 'core.autocrlf', 'false')
+  }
+  git('add', '-A')
+  git('commit', '-q', '-m', message)
+  return git('rev-parse', 'HEAD')
+}
+
+async function setVersion(root, id, version) {
+  const path = join(root, 'plugins', id, 'canvas-plugin.json')
+  const manifest = JSON.parse(await readFile(path, 'utf8'))
+  await writeFile(path, `${JSON.stringify({ ...manifest, version }, null, 2)}\n`)
+}
+
+const fakeRelease = (id, version, digest, prerelease = false) => ({
+  tag: `${id}-v${version}`,
+  prerelease,
+  assets: [{ name: `${id}-${version}.zip`, sha256: digest }],
+})
+const readGitHub = async root => JSON.parse(await readFile(githubFake(root), 'utf8'))
+const download = (id, version) =>
+  `https://github.com/cascode-ai/analog-canvas-plugins/releases/download/${id}-v${version}/${id}-${version}.zip`
+
+test('raising a version releases its zip and SHA256SUMS.txt, with notes that name the pinned Canvas', async t => {
+  const root = await copyFixture(t, 'valid')
+  await writeFile(githubFake(root), JSON.stringify({ releases: [fakeRelease('sample-skill', '0.1.0', 'a'.repeat(64))] }))
+  const base = commit(root, 'base')
+  await setVersion(root, 'sample-skill', '0.2.0')
+  const merged = commit(root, 'raise sample-skill to 0.2.0')
+
+  const checked = await registry(root, ['--check', '--base', base])
+
+  assert.equal(checked.stderr, '')
+  assert.equal(checked.code, 0)
+  const zipPath = join(root, 'dist/sample-skill-0.2.0/sample-skill-0.2.0.zip')
+  const plan = JSON.parse(await readFile(join(root, 'dist/release-plan.json'), 'utf8'))
+  assert.deepEqual(plan, { commit: merged, canvas: '0.0.1', releases: [{ id: 'sample-skill', version: '0.2.0', prerelease: false }] })
+  assert.deepEqual((await readIndex(root)).plugins[1].latest, {
+    version: '0.2.0',
+    download: download('sample-skill', '0.2.0'),
+    sha256: await sha256(zipPath),
+  })
+
+  await rm(join(root, '_site'), { recursive: true })
+  const released = await registry(root, ['--release'])
+
+  assert.equal(released.stderr, '')
+  assert.equal(released.code, 0)
+  const release = (await readGitHub(root)).releases.find(({ tag }) => tag === 'sample-skill-v0.2.0')
+  assert.equal(release.target, merged)
+  assert.equal(release.prerelease, false)
+  assert.match(release.notes, /Canvas MCP 0\.0\.1/)
+  assert.deepEqual(
+    release.assets.map(({ name, sha256 }) => [name, sha256]),
+    [
+      ['sample-skill-0.2.0.zip', await sha256(zipPath)],
+      ['SHA256SUMS.txt', await sha256(join(root, 'dist/sample-skill-0.2.0/SHA256SUMS.txt'))],
+    ],
+  )
+  // The release step writes the index from GitHub's own list, not from what the build left.
+  assert.deepEqual((await readIndex(root)).plugins[1].latest, {
+    version: '0.2.0',
+    download: download('sample-skill', '0.2.0'),
+    sha256: await sha256(zipPath),
+  })
+})
+
+// Checks and plans the release of sample-skill 0.2.0 from a fresh fixture; returns { root, base, merged }.
+async function planRelease(t) {
+  const root = await copyFixture(t, 'valid')
+  const base = commit(root, 'base')
+  await setVersion(root, 'sample-skill', '0.2.0')
+  const merged = commit(root, 'raise sample-skill to 0.2.0')
+  const checked = await registry(root, ['--check', '--base', base])
+  assert.equal(checked.stderr, '')
+  return { root, base, merged }
+}
+
+test('a release that exists is left as it is, and checking its commit again still passes', async t => {
+  const { root, base } = await planRelease(t)
+  await registry(root, ['--release'])
+
+  const again = await registry(root, ['--release'])
+  const rechecked = await registry(root, ['--check', '--base', base])
+
+  assert.equal(again.stderr, '')
+  assert.match(again.stdout, /^sample-skill-v0\.2\.0 exists already; left as it is\.$/m)
+  assert.equal((await readGitHub(root)).releases.filter(({ tag }) => tag === 'sample-skill-v0.2.0').length, 1)
+  assert.equal(rechecked.stderr, '')
+  assert.deepEqual(JSON.parse(await readFile(join(root, 'dist/release-plan.json'), 'utf8')).releases, [])
+})
+
+test('a zip that no longer matches its SHA256SUMS.txt is not released', async t => {
+  const { root } = await planRelease(t)
+  await writeFile(join(root, 'dist/sample-skill-0.2.0/sample-skill-0.2.0.zip'), 'not the archive that was built')
+
+  const released = await registry(root, ['--release'])
+
+  assert.equal(released.code, 1)
+  assert.match(released.stderr, /^registry: dist\/sample-skill-0\.2\.0\/sample-skill-0\.2\.0\.zip does not match its SHA256SUMS\.txt; nothing was released\n$/)
+  assert.equal((await readGitHub(root)).releases.length, 0)
+})
+
+test('a release that exists without its zip is an error, not a success', async t => {
+  const { root, merged } = await planRelease(t)
+  await writeFile(githubFake(root), JSON.stringify({ releases: [{ tag: 'sample-skill-v0.2.0', target: merged, prerelease: false, assets: [] }] }))
+
+  const released = await registry(root, ['--release'])
+
+  assert.equal(released.code, 1)
+  assert.match(released.stderr, /^registry: sample-skill-v0\.2\.0 exists without sample-skill-0\.2\.0\.zip; delete that Release and run the release again\n$/)
+})
+
+test('a base commit that cannot be read stops the check with one line', async t => {
+  const root = await copyFixture(t, 'valid')
+  commit(root, 'base')
+
+  const result = await registry(root, ['--check', '--base', 'f'.repeat(40)])
+
+  assert.equal(result.code, 1)
+  assert.match(result.stderr, /^registry: could not read the base commit f{40}: .+\n$/)
+})
+
+test('keeps the executable bit of scripts in the isolated copy and in the zip', { skip: process.platform === 'win32' && 'Windows keeps no executable bits' }, async t => {
+  const root = await copyFixture(t, 'valid')
+  const dir = await addHostedPlugin(root, 'runs-script', { 'run.sh': '#!/bin/sh\necho ran\n' }, { test: './run.sh' })
+  await chmod(join(dir, 'run.sh'), 0o755)
+
+  const result = await registry(root)
+
+  assert.equal(result.stderr, '')
+  const zip = join(root, 'dist/runs-script-0.1.0/runs-script-0.1.0.zip')
+  const mode = execFileSync('python', ['-c', 'import sys, zipfile; print(oct(zipfile.ZipFile(sys.argv[1]).getinfo(sys.argv[2]).external_attr >> 16))', zip, 'runs-script/run.sh'], {
+    encoding: 'utf8',
+  })
+  assert.equal(mode.trim(), '0o100755')
+})
+
+// A local stand-in for the parts of GitHub's REST API that the registry uses:
+// listing releases page by page, and creating one as a draft, uploading its
+// assets, then publishing it.
+async function fakeGitHubApi(t, releases) {
+  const releasesPath = '/repos/cascode-ai/analog-canvas-plugins/releases'
+  const state = { releases: releases.map((release, index) => ({ id: index + 1, draft: false, ...release })), requests: [] }
+  const server = createServer(async (request, response) => {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const body = Buffer.concat(chunks)
+    const url = new URL(request.url, 'http://localhost')
+    state.requests.push(`${request.method} ${url.pathname.replace(/\/\d+(\/|$)/, '/{id}$1')}`)
+    const reply = (status, value) => {
+      response.writeHead(status, { 'content-type': 'application/json' })
+      response.end(value === undefined ? '' : JSON.stringify(value))
+    }
+    const id = Number(/\/releases\/(\d+)/.exec(url.pathname)?.[1])
+    const release = state.releases.find(candidate => candidate.id === id)
+    if (request.method === 'GET' && url.pathname === releasesPath) {
+      const [page, perPage] = [Number(url.searchParams.get('page')), Number(url.searchParams.get('per_page'))]
+      return reply(200, state.releases.slice((page - 1) * perPage, page * perPage))
+    }
+    if (request.method === 'POST' && url.pathname === releasesPath) {
+      const input = JSON.parse(body)
+      const created = { id: state.releases.length + 1, ...input, assets: [] }
+      state.releases.push(created)
+      return reply(201, { ...created, upload_url: `http://127.0.0.1:${server.address().port}/uploads${releasesPath}/${created.id}/assets{?name,label}` })
+    }
+    if (request.method === 'POST' && url.pathname.startsWith(`/uploads${releasesPath}/`)) {
+      const asset = { name: url.searchParams.get('name'), size: body.length, digest: `sha256:${createHash('sha256').update(body).digest('hex')}` }
+      release.assets.push(asset)
+      return reply(201, asset)
+    }
+    if (request.method === 'PATCH' && release) return reply(200, Object.assign(release, JSON.parse(body)))
+    reply(404, { message: 'Not Found' })
+  })
+  await new Promise(listening => server.listen(0, '127.0.0.1', listening))
+  t.after(() => server.close())
+  return { url: `http://127.0.0.1:${server.address().port}`, state }
+}
+
+test('through the REST API, reads every page of releases and publishes a release only after its assets upload', async t => {
+  const others = Array.from({ length: 150 }, (_, index) => ({ tag_name: `other-tool-v1.0.${index}`, prerelease: false, assets: [] }))
+  const zipDigest = `sha256:${'c'.repeat(64)}`
+  others.splice(120, 0, { tag_name: 'sample-skill-v0.2.0', target_commitish: 'main', prerelease: false, assets: [{ name: 'sample-skill-0.2.0.zip', digest: zipDigest }] })
+  const api = await fakeGitHubApi(t, others)
+  const root = await copyFixture(t, 'valid')
+  const env = { REGISTRY_GITHUB_FAKE: '', REGISTRY_GITHUB_API: api.url, GITHUB_TOKEN: 'test-token' }
+  const base = commit(root, 'base')
+  await setVersion(root, 'sample-skill', '0.2.0')
+  commit(root, 'raise sample-skill to 0.2.0, released on the second page')
+
+  const reused = await registry(root, ['--check', '--base', base], env)
+
+  assert.match(reused.stderr, /version 0\.2\.0 is not above 0\.2\.0, already released as sample-skill-v0\.2\.0/)
+
+  await setVersion(root, 'sample-skill', '0.3.0')
+  commit(root, 'raise sample-skill to 0.3.0')
+  const checked = await registry(root, ['--check', '--base', base], env)
+  api.state.requests.length = 0
+  const released = await registry(root, ['--release'], env)
+
+  assert.equal(checked.stderr, '')
+  assert.equal(released.stderr, '')
+  const release = api.state.releases.find(({ tag_name }) => tag_name === 'sample-skill-v0.3.0')
+  assert.equal(release.draft, false)
+  assert.equal(release.make_latest, 'false')
+  const zipPath = join(root, 'dist/sample-skill-0.3.0/sample-skill-0.3.0.zip')
+  assert.deepEqual(
+    release.assets.map(({ name, digest }) => [name, digest]),
+    [
+      ['sample-skill-0.3.0.zip', `sha256:${await sha256(zipPath)}`],
+      ['SHA256SUMS.txt', `sha256:${await sha256(join(root, 'dist/sample-skill-0.3.0/SHA256SUMS.txt'))}`],
+    ],
+  )
+  assert.deepEqual(api.state.requests.filter(request => !request.startsWith('GET ')), [
+    'POST /repos/cascode-ai/analog-canvas-plugins/releases',
+    'POST /uploads/repos/cascode-ai/analog-canvas-plugins/releases/{id}/assets',
+    'POST /uploads/repos/cascode-ai/analog-canvas-plugins/releases/{id}/assets',
+    'PATCH /repos/cascode-ai/analog-canvas-plugins/releases/{id}',
+  ])
+  assert.equal((await readIndex(root)).plugins[1].latest.sha256, await sha256(zipPath))
+})
+
+test('lowering a version fails the check', async t => {
+  const root = await copyFixture(t, 'valid')
+  await setVersion(root, 'sample-skill', '0.2.0')
+  const base = commit(root, 'base')
+  await setVersion(root, 'sample-skill', '0.1.0')
+  commit(root, 'lower sample-skill to 0.1.0')
+
+  const result = await registry(root, ['--check', '--base', base])
+
+  assert.equal(result.code, 1)
+  assert.equal(
+    result.stderr,
+    'plugins/sample-skill/canvas-plugin.json: version-increases: version 0.1.0 is lower than 0.2.0 at the base; versions only increase\n' +
+      '1 problem; nothing was written.\n',
+  )
+})
+
+test('reusing a released version fails the check', async t => {
+  const root = await copyFixture(t, 'valid')
+  const releases = [fakeRelease('sample-skill', '0.1.0', 'a'.repeat(64)), fakeRelease('sample-skill', '0.2.0', 'b'.repeat(64))]
+  await writeFile(githubFake(root), JSON.stringify({ releases }))
+  const base = commit(root, 'base, back at 0.1.0 after a revert')
+  await setVersion(root, 'sample-skill', '0.2.0')
+  commit(root, 'raise sample-skill to 0.2.0 again')
+
+  const result = await registry(root, ['--check', '--base', base])
+
+  assert.equal(result.code, 1)
+  assert.equal(
+    result.stderr,
+    'plugins/sample-skill/canvas-plugin.json: version-increases: version 0.2.0 is not above 0.2.0, ' +
+      'already released as sample-skill-v0.2.0; versions only increase\n' +
+      '1 problem; nothing was written.\n',
+  )
+})
+
+test('a pre-release version makes a pre-release that is never the latest in the index', async t => {
+  const root = await copyFixture(t, 'valid')
+  await writeFile(githubFake(root), JSON.stringify({ releases: [fakeRelease('sample-skill', '0.1.0', 'a'.repeat(64))] }))
+  const base = commit(root, 'base')
+  await setVersion(root, 'sample-skill', '0.2.0-rc.1')
+  commit(root, 'pre-release sample-skill 0.2.0-rc.1')
+
+  const checked = await registry(root, ['--check', '--base', base])
+  const released = await registry(root, ['--release'])
+
+  assert.equal(checked.stderr, '')
+  assert.equal(released.stderr, '')
+  const latest = { version: '0.1.0', download: download('sample-skill', '0.1.0'), sha256: 'a'.repeat(64) }
+  assert.deepEqual((await readIndex(root)).plugins[1].latest, latest)
+  const release = (await readGitHub(root)).releases.find(({ tag }) => tag === 'sample-skill-v0.2.0-rc.1')
+  assert.equal(release.prerelease, true)
+})
+
+test('builds only the hosted plugins that changed since the base, and every one when the lock changes', async t => {
+  const root = await copyFixture(t, 'valid')
+  const base = commit(root, 'base')
+
+  const unchanged = await registry(root, ['--check', '--base', base])
+
+  assert.equal(unchanged.stderr, '')
+  assert.doesNotMatch(unchanged.stdout, /Building/)
+  assert.deepEqual(JSON.parse(await readFile(join(root, 'dist/release-plan.json'), 'utf8')).releases, [])
+
+  const lock = JSON.parse(await readFile(join(root, 'canvas.lock.json'), 'utf8'))
+  await writeFile(join(root, 'canvas.lock.json'), `${JSON.stringify(lock, null, 4)}\n`)
+  const relocked = await registry(root, ['--check', '--base', base])
+
+  assert.equal(relocked.stderr, '')
+  assert.match(relocked.stdout, /^Built plugins\/sample-skill in isolation\.$/m)
+})
+
+const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
+
+test('builds template/ on every check, and never lists or releases it', async t => {
+  const root = await copyFixture(t, 'valid')
+  await addHostedPlugin(root, 'template', { 'check.mjs': '' }, { test: 'node check.mjs' }, join(root, 'template'))
+  const base = commit(root, 'base')
+
+  const result = await registry(root, ['--check', '--base', base])
+
+  assert.equal(result.stderr, '')
+  assert.match(result.stdout, /^Built template in isolation\.$/m)
+  assert.deepEqual((await readIndex(root)).plugins.map(({ id }) => id), ['netlist-bridge', 'sample-skill'])
+  assert.deepEqual(JSON.parse(await readFile(join(root, 'dist/release-plan.json'), 'utf8')).releases, [])
+})
+
+test('a plugin cannot take the id that template/ holds', async t => {
+  const root = await copyFixture(t, 'valid')
+  await addHostedPlugin(root, 'template', { 'check.mjs': '' }, { test: 'node check.mjs' }, join(root, 'template'))
+  await addHostedPlugin(root, 'template', { 'check.mjs': '' }, { test: 'node check.mjs' })
+
+  const result = await registry(root)
+
+  assert.equal(result.code, 1)
+  assert.equal(
+    result.stderr,
+    'plugins/template/canvas-plugin.json: unique-id: id "template" is also used by template; ids are first come and unique (RULES.md rule 2)\n' +
+      '1 problem; nothing was written.\n',
+  )
+})
+
+test('an unmodified copy of template/ under a new id passes with the pinned Canvas', async t => {
+  const lock = JSON.parse(await readFile(join(repoRoot, 'canvas.lock.json'), 'utf8'))
+  const cache = join(repoRoot, '.canvas', lock.version)
+  if (!existsSync(join(cache, `analog-canvas-headless-${lock.version}.mjs`))) {
+    assert.ok(!process.env.CI, 'CI runs node --run check before the tests, which downloads the pinned Canvas')
+    return t.skip('run node --run check first: it downloads the pinned Canvas')
+  }
+  const root = await mkdtemp(join(tmpdir(), 'registry-template-copy-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await writeFile(join(root, 'README.md'), '# A fresh registry\n\n<!-- plugins:start -->\n<!-- plugins:end -->\n')
+  await cp(join(repoRoot, 'canvas.lock.json'), join(root, 'canvas.lock.json'))
+  await cp(cache, join(root, '.canvas', lock.version), { recursive: true })
+  await cp(join(repoRoot, 'template'), join(root, 'plugins/my-netlist-reader'), { recursive: true })
+  const manifestPath = join(root, 'plugins/my-netlist-reader/canvas-plugin.json')
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+  await writeFile(manifestPath, `${JSON.stringify({ ...manifest, id: 'my-netlist-reader' }, null, 2)}\n`)
+
+  const result = await registry(root)
+
+  assert.equal(result.stderr, '')
+  assert.equal(result.code, 0)
+  assert.match(result.stdout, /^Built plugins\/my-netlist-reader in isolation\.$/m)
+  assert.ok(existsSync(join(root, 'dist/my-netlist-reader-0.1.0/my-netlist-reader-0.1.0.zip')))
 })
