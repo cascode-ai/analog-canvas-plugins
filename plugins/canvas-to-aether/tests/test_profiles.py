@@ -3,8 +3,10 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
+from types import SimpleNamespace
 
 from canvas_aether.import_plan import execute, selected_cells
+from canvas_aether.readback import saved_master
 from canvas_aether.prepare import prepare, read_json
 from canvas_aether.values import number
 
@@ -73,3 +75,28 @@ class ProfileAndBatchTest(unittest.TestCase):
                 self.assertEqual(backend.open.call_count, 1)
             with self.assertRaisesRegex(ValueError, "unknown"):
                 selected_cells(plan, ["absent"])
+
+    def test_named_passive_requires_a_model_mapping(self):
+        resistor = next(i for i in self.source["circuits"][1]["instances"] if i["deviceClass"] == "resistor")
+        resistor.update(sourceTarget="poly_r", sourceInvocationKind="subcircuit")
+        with self.assertRaisesRegex(ValueError, "missing device mapping for resistor poly_r"):
+            self.plan()
+        self.profile["devices"]["resistor:poly_r"] = dict(self.profile["devices"]["resistor"], master="pdk/poly")
+        mapped = self.plan()["circuits"][1]["instances"]
+        self.assertEqual(next(i for i in mapped if i["reference"] == resistor["reference"])["targetCell"], "poly")
+
+    def test_late_malformed_cell_cannot_create_a_library(self):
+        plan = self.plan()
+        del plan["circuits"][-1]["instances"][0]["parameterPlan"]
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp)
+            with self.assertRaisesRegex(ValueError, "invalid planned parameter"):
+                execute(plan, [], parent, parent / "evidence", None)
+            self.assertEqual(list(parent.iterdir()), [])
+
+    def test_saved_master_requires_both_native_names(self):
+        self.assertEqual(saved_master(SimpleNamespace(getLibName=lambda: "pdk", getCellName=lambda: "poly")),
+                         ["pdk", "poly"])
+        self.assertEqual(saved_master(SimpleNamespace(getMaster=lambda: SimpleNamespace(libName="pdk", cellName="mos"))),
+                         ["pdk", "mos"])
+        self.assertIsNone(saved_master(SimpleNamespace(cellName="poly")))

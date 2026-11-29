@@ -15,6 +15,8 @@ class ReleasedExport(unittest.TestCase):
         project = json.loads((ROOT / "tests/fixtures/divider.icproj.json").read_text(encoding="utf-8"))
         child = copy.deepcopy(project["documents"][0])
         child.update(id="child-divider", name="selected_divider")
+        child["netlist"]["name"] = child["name"]
+        child.pop("sourceBinding", None)
         project["documents"].append(child)
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)

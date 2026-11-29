@@ -81,8 +81,10 @@ def parameters(item, mapping):
 def map_instance(item, devices):
     kind = item["kind"] if item["deviceClass"] == "mos" else item["deviceClass"]
     model = item.get("sourceTarget")
-    mapping = devices.get(f"{kind}:{model}", devices.get(kind))
-    if mapping is None or ("models" in mapping and model not in mapping["models"]):
+    specific = devices.get(f"{kind}:{model}") if model else None
+    mapping = specific or devices.get(kind)
+    if (mapping is None or (model and not specific and model not in mapping.get("models", []))
+            or ("models" in mapping and model not in mapping["models"])):
         raise ValueError(f"missing device mapping for {kind} {model or ''}".strip())
     if item.get("sourceExpandedFrom") and item.get("expansionProfile") != "cmos-inverter-w1u-l150n-v1":
         raise ValueError("unknown subcircuit expansion profile")

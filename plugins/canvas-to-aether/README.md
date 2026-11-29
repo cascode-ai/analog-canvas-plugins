@@ -30,7 +30,7 @@ Copy the plan and the plugin to the licensed host. Start a Python environment th
 python import_cells.py --plan plan.json --library-parent /work/aether/libs --results /work/aether/run1
 ```
 
-In an existing Aether Python console, add the extracted plugin folder to `sys.path`, then call `from canvas_aether.import_plan import main` and `main(["--plan", "/work/plan.json", "--library-parent", "/work/aether/libs", "--results", "/work/aether/run1"])`. Both entry points import all Cells serially. Add `--cell ota` to select one. The native pass validates master pin positions before library creation, writes the configured parameters and reopens each saved schematic. The readback compares connectivity, placements, orientations, parameters, wire segments and graphical ports. HES uses bidirectional native terminals.
+In an existing Aether Python console, add the extracted plugin folder to `sys.path`, then call `from canvas_aether.import_plan import main` and `main(["--plan", "/work/plan.json", "--library-parent", "/work/aether/libs", "--results", "/work/aether/run1"])`. Both entry points import all Cells serially. Add `--cell ota` to select one. The native pass validates master pin positions before library creation, writes the configured parameters and reopens each saved schematic. The readback compares native master library and Cell, connectivity, placements, orientations, parameters, wire segments and graphical ports. A binding that cannot report the master identity fails readback. HES uses bidirectional native terminals.
 
 Read `journal.jsonl` in the results directory for each save and readback. Only a final `complete` means all selected Cells passed. A failed or interrupted run can leave saved Cells. The reservation `.canvas-aether-<library>.lock` next to the library identifies the evidence directory. Inspect both before retrying with a fresh target.
 
@@ -41,7 +41,7 @@ Copy [hes.json](hes.json), edit it, and pass `--profile process.json` to `prepar
 | Field | Meaning |
 | --- | --- |
 | `technology`, `spacingFactor` | Native technology library and positive schematic spacing multiplier. |
-| `devices` | Map keyed by device class (MOS uses `nmos` or `pmos`). A `class:sourceTarget` entry takes precedence. Optional `models` restricts a rule to named source models. |
+| `devices` | Map keyed by device class (MOS uses `nmos` or `pmos`). A `class:sourceTarget` entry takes precedence. A named source model requires an explicit entry or inclusion in the rule’s `models` list. |
 | `master`, `pins` | Target `library/cell` and an exact source terminal to native terminal map. |
 | `pinOffsets`, `anchorPins`, `symbolBasis` | Integer native DBU offsets keyed by target pin, two source pins used for alignment, and native orientation at Canvas rotation zero. |
 | `inputs` | Accepted source parameter names with a physical `quantity`, bounds (`positive`, `integer`, `min`, `max`), `default`, `optional`, or an exact string constraint `equals`. Unknown source fields stop preparation. |

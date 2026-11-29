@@ -75,12 +75,37 @@ class Aether:
 
     def validate_source(self, source):
         identifier(source["cellName"])
+        if not isinstance(source.get("sourceDocumentId"), str) or not source["sourceDocumentId"]:
+            raise ValueError("Missing source document identity")
+        for key in ("sourceRouteCount", "retainedRouteCount"):
+            if type(source["sourceGeometry"].get(key)) is not int:
+                raise ValueError(f"Missing source geometry count: {key}")
         if any(port.get("synthesized") for port in source["sourceGeometry"]["portOccurrences"]):
             raise ValueError("Invented graphical ports are not allowed")
         layout = build_layout(source)
         if layout["geometryAudit"]["afterViolationCount"]:
             raise ValueError("Geometry constraints failed: " + source["cellName"])
+        nets = set(source["nets"])
+        if len(nets) != len(source["nets"]) or any(p["netName"] not in nets for p in source["ports"]):
+            raise ValueError("Invalid planned nets or ports")
+        refs = set()
         for item in source["instances"]:
+            ref = item["reference"]
+            if ref in refs or not ref:
+                raise ValueError(f"Duplicate or empty device reference: {ref}")
+            refs.add(ref)
+            terminals = [node["pinName"] for node in item["nodes"]]
+            if (sorted(terminals) != sorted(item["pinOffsets"]) or
+                    any(n["netName"] not in nets for n in item["nodes"])):
+                raise ValueError(f"{ref}: invalid terminal bindings")
+            plan = item.get("parameterPlan", {})
+            writes, expected = plan.get("writes"), plan.get("expected")
+            if (not isinstance(writes, list) or not isinstance(expected, dict) or
+                    any(not isinstance(pair, list) or len(pair) != 2 or
+                        not all(isinstance(v, str) and v for v in pair) for pair in writes) or
+                    len({name for name, _ in writes}) != len(writes) or
+                    any(not isinstance(v, str) or not v for pair in expected.items() for v in pair)):
+                raise ValueError(f"{ref}: invalid planned parameter writes or readback expectations")
             master = (identifier(item["targetLibrary"]), identifier(item["targetCell"]))
             pins = item["pinOffsets"]
             if self.masters.setdefault(master, pins) != pins:
@@ -197,8 +222,8 @@ class Aether:
         bound = set()
         for inst_term in list(instance.getInstTerms()):
             pin_name = master_term_name(inst_term)
-            if pin_name not in expected:
-                continue
+            if pin_name not in expected or pin_name in bound:
+                raise ValueError(f"{item['reference']}: unexpected native terminal {pin_name!r}")
             net_name = expected[pin_name]
             net = self.api.dbFindNetByName(design, net_name) if design is not None else nets[net_name]
             if net is None or net == 0:

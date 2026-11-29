@@ -34,6 +34,23 @@ def wire_key(net, start, end):
     return (net, *sorted((tuple(start), tuple(end))))
 
 
+def saved_master(instance):
+    """Return the native library/cell pair, or None if the binding cannot expose it."""
+    def name_pair(obj):
+        for lib_key, cell_key in (("getLibName", "getCellName"), ("libName", "cellName")):
+            names = [getattr(obj, key, None) for key in (lib_key, cell_key)]
+            lib, cell = [value() if callable(value) else value for value in names]
+            if lib and cell:
+                return [str(lib), str(cell)]
+        return None
+
+    names = name_pair(instance)
+    if names:
+        return names
+    get_master = getattr(instance, "getMaster", None)
+    return name_pair(get_master()) if callable(get_master) else None
+
+
 def verify_one(ae, library, source):
     layout = build_layout(source)
     cv = ae.dbOpenCV(library, source["cellName"], "schematic", "r")
@@ -84,6 +101,7 @@ def verify_one(ae, library, source):
         actual_orientations = {}
         actual_parameters = {}
         parameter_mismatches = {}
+        master_mismatches = {}
         placement_mismatches = {}
         source_by_ref = {item["reference"]: item for item in source["instances"]}
         for instance in instances:
@@ -94,7 +112,12 @@ def verify_one(ae, library, source):
             position = (instance.dbuTransform.xOffset(), instance.dbuTransform.yOffset())
             if tuple(layout["placements"][name]) != position:
                 placement_mismatches[name] = {"expected": layout["placements"][name], "actual": position}
-            expected = source_by_ref[name]["parameterPlan"]["expected"]
+            item = source_by_ref[name]
+            master = saved_master(instance)
+            expected_master = [item["targetLibrary"], item["targetCell"]]
+            if master != expected_master:
+                master_mismatches[name] = {"expected": expected_master, "actual": master}
+            expected = item["parameterPlan"]["expected"]
             actual_parameters[name] = read_parameters(ae, instance, expected)
             mismatch = check_parameters(actual_parameters[name], expected)
             if mismatch:
@@ -102,16 +125,14 @@ def verify_one(ae, library, source):
             actual_instance_terms[name] = {
                 master_term_name(inst_term): term_net_name(inst_term)
                 for inst_term in list(instance.getInstTerms())
-                if master_term_name(inst_term) is not None
             }
         instance_term_mismatches = {}
         for reference, expected in expected_instance_terms.items():
             actual = actual_instance_terms.get(reference, {})
-            actual_relevant = {name: actual.get(name) for name in expected}
-            if actual_relevant != expected:
+            if actual != expected:
                 instance_term_mismatches[reference] = {
                     "expected": expected,
-                    "actual": actual_relevant,
+                    "actual": actual,
                 }
         orientation_mismatches = {
             reference: {
@@ -141,6 +162,8 @@ def verify_one(ae, library, source):
         row = {
             "cellName": source["cellName"],
             "deviceInstances": device_instances,
+            "masterMismatches": master_mismatches,
+            "allMastersMatch": not master_mismatches,
             "pinInstances": pin_instances,
             "nets": net_names,
             "termToNet": term_map,
@@ -176,6 +199,7 @@ def verify_one(ae, library, source):
         row["passed"] = all(
             row[key]
             for key in (
+                "allMastersMatch",
                 "deviceInstanceCountMatches",
                 "deviceInstanceNamesMatch",
                 "pinInstanceCountMatches",
