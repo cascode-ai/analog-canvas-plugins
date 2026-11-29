@@ -58,6 +58,13 @@ test('CLI loads personal config, CLI flags override it, and mappings stay separa
     assert.equal(auto.scaleFit.scale,160); // 40 Canvas units across a 0.25-unit source resistor
     assert.equal(auto.scaleFit.samples.length,2);
     assert.equal(auto.mapping.scale,auto.scaleFit.scale);
+    const unmapped=fixture();
+    for(const part of unmapped.instances) part.library='unmapped';
+    const unknownSource=path.join(dir,'unmapped.json');
+    await fs.writeFile(unknownSource,JSON.stringify(unmapped));
+    r=run('convert',unknownSource,'--scale','auto','--out',path.join(dir,'without-anchors'));
+    assert.equal(r.status,1);
+    assert.match(r.stderr,/SCALE_EVIDENCE_MISSING/);
     assert(!Object.hasOwn(effective,'mappings'));
     const invalid=path.join(dir,'invalid.json');await fs.writeFile(invalid,JSON.stringify({version:1,mappings:'embedded'}));
     r=run('convert',source,'--config',invalid,'--out',path.join(dir,'invalid-out'));assert.equal(r.status,1);
