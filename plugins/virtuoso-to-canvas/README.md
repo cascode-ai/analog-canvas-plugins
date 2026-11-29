@@ -1,0 +1,132 @@
+# virtuoso-to-canvas
+
+Converts a Cadence Virtuoso schematic into an Analog Canvas Project file that
+you open in the Canvas editor. Conversion runs offline and needs no Canvas
+source, Bridge, LLM or cloud service.
+
+Ported from [virtuoso-canvas](https://github.com/Lzy23321/virtuoso-canvas)
+v0.1.0 by 学物理的小李 (Lzy23321), whose converter, mapping tables and Virtuoso
+window this plugin keeps. Thank you. The port replaces its pinned Canvas
+checkout with a released Canvas MCP. MIT licensed; see [LICENSE](LICENSE).
+
+## Install
+
+The release archive `virtuoso-to-canvas-<version>.zip` carries everything the
+converter runs, its JavaScript dependencies included, so it installs on a host
+without network access.
+
+1. On a machine with network access, download the archive and `SHA256SUMS.txt`
+   from the plugin's Release, check the digest, and copy the archive to the
+   host:
+
+   ```sh
+   sha256sum -c SHA256SUMS.txt
+   ```
+
+2. On the host, unpack it where it can stay, for example `/tools`:
+
+   ```sh
+   unzip virtuoso-to-canvas-0.1.0-rc.1.zip -d /tools/virtuoso-to-canvas
+   ```
+
+3. Check the runtimes. The converter needs Node.js 24 or newer and Python 3.9 or
+   newer with only its standard library; nothing else is installed.
+
+   ```sh
+   node /tools/virtuoso-to-canvas/dist/packages/cli/src/main.js --help
+   ```
+
+4. Before starting Virtuoso, tell it where the plugin is. `VC_NODE_PATH` and
+   `VC_PYTHON` select other Node.js and Python executables;
+   `VC_MAPPING_PATH` and `VC_CONFIG_PATH` move your personal mappings and
+   settings, which default to `$VC_ROOT/personal/`.
+
+   ```sh
+   export VC_ROOT=/tools/virtuoso-to-canvas
+   ```
+
+5. Load the window in the CIW, or add the first line to your `.cdsinit` as
+   `load("/tools/virtuoso-to-canvas/skill/virtuoso_canvas_init.il")`:
+
+   ```lisp
+   load("/tools/virtuoso-to-canvas/skill/virtuoso_canvas_ui.il")
+   VCUIShow()
+   ```
+
+Hosts that cannot run Node.js 24 need only the SKILL exporter; see the second
+way below.
+
+To build and test from source, install Node.js 24 and Python 3, set
+`CANVAS_MCP` to the pinned Canvas MCP package
+(`analog-canvas-mcp-server-<v>.tgz`) and `ANALOG_CANVAS_HEADLESS` to its
+`analog-canvas-headless-<v>.mjs`, then run `npm ci && npm run build && npm test`.
+The build regenerates `packages/virtuoso-import/engine/canvas-symbols.json`
+from that MCP. This release was built and tested with Canvas MCP 0.17.127.
+
+## Use with Canvas
+
+The converter writes a Project file at schema 48, which the Canvas editor
+reads and upgrades on import. A Canvas MCP, if you have one, also checks the
+result and writes it at Canvas's current version.
+
+**From the Virtuoso window** (host with Node.js 24):
+
+1. Open the schematic and click **Scan devices**. Map any device you want as a
+   Canvas symbol with **Edit mapping...**; unmapped devices become boxes that
+   keep their pins.
+2. Choose **Schematic to Canvas → Export schematic...**, pick a directory and
+   file name, and click **Export project**. It writes `NAME.icproj.json` and
+   `NAME.report.json`.
+3. Click **Open Analog Canvas**, or open
+   <https://analog-canvas.tokenzhang.com/editor> on any computer, and use
+   **Import Project File...** with the `.icproj.json`. Set `VC_CANVAS_URL` to
+   open another site's editor, such as the China region's.
+
+**From a snapshot** (no Node.js on the host):
+
+1. In the CIW, export a read-only snapshot of the saved schematic; the output
+   directory must exist and the file must not:
+
+   ```lisp
+   load("/tools/virtuoso-to-canvas/skill/export_schematic.il")
+   VCExportCell("library" "cell" "schematic" "/tmp/design.snapshot.json")
+   ```
+
+2. Copy the snapshot to your computer, which has this plugin and, ideally,
+   your Canvas MCP installation, and convert it:
+
+   ```sh
+   cli="node virtuoso-to-canvas/dist/packages/cli/src/main.js"
+   $cli prepare design.snapshot.json --out design-settings
+   # edit design-settings/mappings.json, then keep the rules:
+   $cli save-mappings design.snapshot.json --settings design-settings/mappings.json
+   $cli convert design.snapshot.json --out design --canvas-mcp /path/to/analog-canvas-mcp-server-0.17.127.tgz
+   ```
+
+3. Import `design/project.icproj.json` in the Canvas editor.
+
+**Checking with Canvas.** With `--canvas-mcp` (or `CANVAS_MCP`), `convert`
+opens the result in the Canvas MCP's local mode, places device labels as the
+editor does, runs `verify`, `inspect` and `render`, and writes the Project at
+Canvas's current version; `--preview` then adds Canvas's SVG. Pass the
+package `.tgz` or its unpacked directory, and set `ANALOG_CANVAS_HEADLESS` to
+the matching `analog-canvas-headless-<v>.mjs` unless it sits beside the
+installation. To check a file exported on the host:
+
+```sh
+$cli check design.icproj.json --report design.report.json --out design-checked
+```
+
+Without a check, device names keep their scaled source offsets and the report
+says the file was not checked by Canvas. ERC and visual errors fail the
+conversion; their details are in `OUT.failed/validation.json`. Netlist findings that only matter for
+simulation, such as a box having no subcircuit body or a transistor needing a
+model, are listed in `report.json` without blocking the drawing. Canvas MCP
+local mode changes between releases; a version other than the one this
+release was tested with may report differently.
+
+The converter draws one schematic level and keeps the source's names,
+connectivity and parameters; it does not claim simulation equivalence.
+[docs/配置参考.md](docs/配置参考.md) covers settings,
+[docs/mapping-packages.zh-CN.md](docs/mapping-packages.zh-CN.md) mappings and
+[docs/SKILL前端协议.md](docs/SKILL前端协议.md) the window's protocol.

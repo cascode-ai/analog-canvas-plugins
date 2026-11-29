@@ -1,0 +1,32 @@
+// Regenerates packages/virtuoso-import/engine/canvas-symbols.json from the
+// pinned Canvas MCP's built-in catalog, so a Canvas symbol change shows up as
+// a diff of this file in the upgrade pull request.
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { canvasMcpFromEnvironment, readResource } from "../dist/packages/canvas-local/index.js";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const output = path.join(root, "packages/virtuoso-import/engine/canvas-symbols.json");
+const uri = "analog-canvas://catalog/builtins";
+
+const mcp = canvasMcpFromEnvironment(path.join(root, ".build"));
+if (!mcp) throw new Error("Set CANVAS_MCP and ANALOG_CANVAS_HEADLESS to the pinned Canvas MCP release");
+const scratch = await mkdtemp(path.join(os.tmpdir(), "virtuoso-to-canvas-symbols-"));
+try {
+  const catalog = JSON.parse(await readResource(mcp, path.join(scratch, "workspace"), uri));
+  if (catalog.format !== "icm-razavi-authoring-catalog-v1")
+    throw new Error(`Unsupported Canvas catalog format: ${catalog.format}`);
+  const symbols = [...catalog.symbols].sort((a, b) => a.symbolId.localeCompare(b.symbolId, "en"));
+  const header = { format: "virtuoso-to-canvas.canvas-symbols.v1",
+    generatedFrom: { canvasMcp: mcp.version, resource: uri, catalog: catalog.catalog } };
+  const text = JSON.stringify(header, null, 2).replace(/\n}$/, ",\n") +
+    `  "primitives": ${JSON.stringify(catalog.primitives)},\n  "symbols": [\n` +
+    symbols.map((symbol) => "    " + JSON.stringify(symbol)).join(",\n") + "\n  ]\n}\n";
+  JSON.parse(text);
+  await writeFile(output, text);
+  console.log(`Canvas MCP ${mcp.version}: ${symbols.length} symbols -> ${path.relative(root, output)}`);
+} finally {
+  await rm(scratch, { recursive: true, force: true });
+}
