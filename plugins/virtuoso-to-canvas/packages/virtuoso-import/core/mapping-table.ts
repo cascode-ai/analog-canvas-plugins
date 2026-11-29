@@ -60,8 +60,9 @@ function checkRule(
 ) {
   if ("omit" in rule) return;
   if (rule.symbol === "generic-box") {
-    if (Object.keys(rule.pins).length || Object.keys(rule.parameters).length || rule.omitPins.length || rule.externalSimulator || rule.externalName)
-      throw new BackendError('INVALID_BOX_MAPPING', 'Automatic boxes retain all original pins; omit and parameter maps are not supported');
+    // A box may name the subcircuit it calls, but it retains every original pin and parameter.
+    if (Object.keys(rule.pins).length || Object.keys(rule.parameters).length || rule.omitPins.length)
+      throw new BackendError('INVALID_BOX_MAPPING', 'Automatic boxes retain all original pins; pin, omit and parameter maps are not supported');
     if (item.pinNames.length > 128) throw new BackendError('BOX_PIN_LIMIT', deviceKey(item.master));
     return;
   }

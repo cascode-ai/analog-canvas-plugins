@@ -271,6 +271,17 @@ export async function convertDesign(
   const builtins: CapturedComponent[] = needsCapture ? JSON.parse(await readFile(
     path.join(options.runtime.root,'packages/virtuoso-import/engine/canvas-components.json'),'utf8')) : [];
   const gates=captureMappedGates(snapshot,mappings,table.symbols,builtins);
+  // One subcircuit name belongs to one declaration, whether a box or a mapped gate declares it.
+  const claimed=new Map<string,{definitionId:string;master:string}>();
+  for (const i of snapshot.instances) {
+    const external=boxes.instances[i.id] ?? (gates.instances[i.id] && {...gates.instances[i.id]!,definitionId:gates.instances[i.id]!.externalDefinitionId});
+    if (!external) continue;
+    const master=i.library+'/'+i.cell, previous=claimed.get(external.externalName.toLowerCase());
+    if (previous && previous.definitionId!==external.definitionId)
+      throw new BackendError('EXTERNAL_NAME_CONFLICT','Two masters declare the same external subcircuit name: '+external.externalName,
+        {masters:[previous.master,master]});
+    claimed.set(external.externalName.toLowerCase(),{definitionId:external.definitionId,master});
+  }
   for (const net of snapshot.nets)
     if (busMode==='reject' && typeof net.numBits === "number" && net.numBits > 1)
       throw new BackendError(
@@ -392,6 +403,8 @@ export async function convertDesign(
       const box=boxes.instances[instance.id];
       return [{instanceId:instance.id, sourceSymbolId:instance.symbolId, targetSymbolId:mapped.symbol,
         ...gates.instances[instance.id],
+        ...(box ? {externalName:box.externalName, externalNameSource:box.externalNameSource,
+          terminalOrderSource:box.terminalOrderSource} : {}),
         kind:box ? (box.sourceArtwork ? 'source-symbol' : 'generic-box') : 'native',
         reason:box?.reason ?? 'mapped-native',
         shapes:box?.shapes ?? describeShapes(sourceMasters.get(instance.symbolId)!,'mapped-native')}];

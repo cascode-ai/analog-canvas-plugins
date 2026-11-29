@@ -1,0 +1,115 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { fixture } from "./fixture.mjs";
+import { canvas, root, withCanvas } from "./canvas.mjs";
+import { convertDesign, convertNativeSnapshot } from "../dist/packages/virtuoso-import/adapter/index.js";
+import { readReverseBindings } from "../dist/packages/virtuoso-import/adapter/reverse-bindings.js";
+
+const runtime = { root };
+const empty = { version: 1, devices: {} };
+// Synthetic standard cells: the symbol draws I, ZN, VDD, VSS while the CDF netlists ZN I VSS VDD.
+const cells = {
+  INVD1: { pins: [["I", -0.125, 0, "input"], ["ZN", 0.125, 0, "output"], ["VDD", 0, 0.125, "inputOutput"],
+    ["VSS", 0, -0.125, "inputOutput"]], order: ["ZN", "I", "VSS", "VDD"] },
+  DFQD1: { pins: [["D", -0.25, 0.0625, "input"], ["CP", -0.25, -0.0625, "input"], ["Q", 0.25, 0, "output"],
+    ["VDD", 0, 0.1875, "inputOutput"], ["VSS", 0, -0.1875, "inputOutput"]], order: ["D", "CP", "Q", "VDD", "VSS"] },
+};
+function logic() {
+  const s = fixture();
+  const place = (id, cell, x, nets) => ({
+    id, name: id, library: "stdcells", cell, view: "symbol", symbolId: cell + "-symbol",
+    position: [x, 0], orientation: "R0", transform: [[x, 0], "R0", 1], arrayCount: 1,
+    properties: [], effectiveCdfParameters: [],
+    terminals: cells[cell].pins.map(([name, px, py, direction]) => ({ name, netId: nets[name] ?? name, direction,
+      pins: [{ localCenter: [px, py], worldCenter: [px + x, py], instanceId: null }] })),
+    simulationInfo: { status: "available", simulators: [{ name: "spectre", termOrder: cells[cell].order,
+      componentName: null, modelName: null }] },
+  });
+  s.instances = [
+    place("I0", "INVD1", 0, { I: "A", ZN: "B" }),
+    place("I1", "INVD1", 1, { I: "B", ZN: "D" }),
+    place("I2", "DFQD1", 2.5, { D: "D", CP: "CLK", Q: "Q" }),
+  ];
+  s.symbols = Object.keys(cells).map((cell) => ({
+    id: cell + "-symbol",
+    terminals: s.instances.find((i) => i.cell === cell).terminals.map((t) => ({ ...t, netId: null })),
+    shapes: [{ id: "body", layer: "device", type: "rect", bbox: [[-0.1, -0.1], [0.1, 0.1]] }],
+    bbox: [[-0.3, -0.2], [0.3, 0.2]],
+  }));
+  s.shapes = [];
+  s.terminals = [];
+  s.nets = [...new Set(s.instances.flatMap((i) => i.terminals.map((t) => t.netId)))].map((id) => ({
+    id, name: id, isGlobal: false, numBits: 1,
+    terminals: s.instances.flatMap((i) => i.terminals.filter((t) => t.netId === id)
+      .map((t) => ({ instanceId: i.id, pinName: t.name }))),
+  }));
+  return s;
+}
+function nativeEvidence(input) {
+  input.nativeConnectivity = { version: 1, ports: [],
+    instances: input.instances.map((i) => ({ id: i.id, members: [i.name] })),
+    nets: input.nets.map((n) => ({ id: n.id, members: [n.name], signalNames: [n.name] })),
+    pins: input.instances.flatMap((i) => i.terminals.map((t) => ({ instanceId: i.id, pin: t.name,
+      members: [t.name], masterWidth: 1, width: 1, widthOK: true }))),
+    signals: input.nets.map((n) => ({ name: n.name, ports: [],
+      pins: n.terminals.map((t) => ({ instanceId: t.instanceId, pin: t.pinName, offset: 0 })) })) };
+  return input;
+}
+// Interface-only bodies stand in for a PDK's standard-cell netlist.
+const library = { language: "spectre", entry: "cells.scs", files: [{ path: "cells.scs",
+  text: "subckt INVD1 ZN I VSS VDD\nends INVD1\nsubckt DFQD1 D CP Q VDD VSS\nends DFQD1\n" }],
+  subcircuits: ["INVD1", "DFQD1"] };
+const declarations = (project) => Object.fromEntries(project.externalSubcircuitDefinitions
+  .map((d) => [d.name, d.terminals.map((t) => t.name)]));
+
+test("unmapped standard cells call their OA master's subcircuit in CDF terminal order", async () => {
+  const result = await convertDesign(logic(), empty, { runtime, canvas });
+  const project = result.canvasProject;
+  assert.deepEqual(declarations(project), { INVD1: cells.INVD1.order, DFQD1: cells.DFQD1.order });
+  const representation = result.report.representations.find((r) => r.instanceId === "I0");
+  assert.deepEqual([representation.externalName, representation.externalNameSource, representation.terminalOrderSource],
+    ["INVD1", "source-cell", "cdf"]);
+  // Without a model file Canvas names the missing bodies by their real subcircuit names.
+  const missing = result.validation.netlistDiagnostics.map((d) => d.message).join("\n");
+  assert.match(missing, /\bINVD1\b/);
+  assert.match(missing, /\bDFQD1\b/);
+  assert.doesNotMatch(missing, /_[0-9a-f]{12}\b/);
+  // The Project alone gives back each instance's OA master and the declaration it calls.
+  const [cell] = readReverseBindings(project).documents;
+  assert.deepEqual(cell.resolved.map((r) => [r.sourceInstanceId, r.master.library + "/" + r.master.cell + "/" + r.master.view,
+    r.current.targetName]), [["I0", "stdcells/INVD1/symbol", "INVD1"], ["I1", "stdcells/INVD1/symbol", "INVD1"],
+    ["I2", "stdcells/DFQD1/symbol", "DFQD1"]]);
+  assert.deepEqual(cell.resolved[0].current.target, cell.resolved[1].current.target);
+});
+
+test("a supplied standard-cell netlist binds every instance of each master in both converters", async () => {
+  const scalar = await convertDesign(logic(), empty, { runtime, canvas, modelLibrary: library });
+  assert.equal(scalar.validation.netlist.status, "ready");
+  const [deck] = await withCanvas(scalar.canvasProject, [{ tool: "netlist_code", args: { action: "read", format: "spectre" } }]);
+  assert.match(deck.netlist.text, /^I0 \(B A VSS VDD\) INVD1$/m);
+  assert.match(deck.netlist.text, /^I1 \(D B VSS VDD\) INVD1$/m);
+  assert.match(deck.netlist.text, /^I2 \(D CLK Q VDD VSS\) DFQD1$/m);
+  const native = await convertNativeSnapshot(nativeEvidence(logic()), empty, { runtime, canvas, modelLibrary: library });
+  assert.equal(native.report.modelCheck.status, "ready");
+  assert.deepEqual(declarations(native.project), { INVD1: cells.INVD1.order, DFQD1: cells.DFQD1.order });
+});
+
+test("two masters that claim one subcircuit name stop with both masters named", async () => {
+  const input = logic();
+  input.instances[1].library = "otherlib";
+  await assert.rejects(convertDesign(input, empty, { runtime }), (error) => error.code === "EXTERNAL_NAME_CONFLICT" &&
+    error.details.masters.includes("stdcells/INVD1") && error.details.masters.includes("otherlib/INVD1"));
+});
+
+test("a box takes the CDF order that lists exactly its pins, else the master's pin order", async () => {
+  const input = logic();
+  // An LVS netlister may add pins the symbol does not draw; that order does not describe this box.
+  for (const i of input.instances) i.simulationInfo.simulators.push({ name: "auCdl",
+    termOrder: [...cells[i.cell].order, "VPW"], componentName: null, modelName: null });
+  const cdf = await convertDesign(input, empty, { runtime });
+  assert.deepEqual(declarations(cdf.project).INVD1, cells.INVD1.order);
+  for (const i of input.instances) delete i.simulationInfo;
+  const { project, report } = await convertDesign(input, empty, { runtime });
+  assert.deepEqual(declarations(project).INVD1, ["I", "ZN", "VDD", "VSS"]);
+  assert.equal(report.representations.find((r) => r.instanceId === "I0").terminalOrderSource, "master");
+});

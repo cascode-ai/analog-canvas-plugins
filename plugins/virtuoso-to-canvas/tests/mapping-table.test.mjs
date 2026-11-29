@@ -32,7 +32,8 @@ test("unknown devices convert to native boxes with unchanged connectivity", asyn
   const source=fixture(), before=structuredClone(source);
   const result=await convertDesign(source,{version:1,devices:{}},{runtime,canvas});
   assert.deepEqual(result.report.genericBoxes,['R1','R2']);
-  assert.equal(result.project.externalSubcircuitDefinitions.length,2);
+  // Both instances of one master call the same subcircuit.
+  assert.deepEqual(result.project.externalSubcircuitDefinitions.map(d=>d.name),['res']);
   assert.deepEqual(result.project.externalSubcircuitDefinitions[0].terminals.map(t=>t.name),['PLUS','MINUS']);
   assert.equal(result.report.sourceConnectivityVerified,true);
   assert.deepEqual(result.validation.erc,[]);

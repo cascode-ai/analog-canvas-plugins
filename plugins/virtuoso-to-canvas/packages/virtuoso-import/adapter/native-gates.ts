@@ -6,6 +6,7 @@ import {
   type Snapshot,
 } from "../core/index.js";
 import {
+  externalName,
   externalOrder,
   gateVariant,
   nativeGates,
@@ -64,18 +65,13 @@ export function captureMappedGates(
       externalDefinitionId: string;
       externalName: string;
       externalNameSource: "rule" | "cdf-model" | "source-cell";
+      terminalOrderSource: "cdf";
     }
   > = {};
   for (const inst of snapshot.instances) {
     const mapping = mappings.get(inst.id)!;
     if (!nativeGates.includes(mapping.symbol)) continue;
-    const modelNames = new Set(inst.simulationInfo?.status === "available"
-      ? inst.simulationInfo.simulators.filter(s=>!mapping.externalSimulator || s.name===mapping.externalSimulator)
-        .flatMap(s=>s.modelName?.trim() ? [s.modelName.trim()] : []) : []);
-    if (!mapping.externalName && modelNames.size>1)
-      throw new BackendError("EXTERNAL_NAME_CONFLICT","Select a simulator or externalName for "+inst.library+"/"+inst.cell);
-    const [cdfModel] = modelNames;
-    const name = mapping.externalName ?? cdfModel ?? inst.cell,
+    const { name, source: externalNameSource } = externalName(inst, mapping),
       foldedName = name.toLowerCase();
     const masterKey = inst.library + "/" + inst.cell;
     const previousMaster = mastersByExternalName.get(foldedName);
@@ -169,7 +165,8 @@ export function captureMappedGates(
     instances[inst.id] = {
       catalogSymbolId,
       externalName: name,
-      externalNameSource: mapping.externalName ? "rule" : cdfModel ? "cdf-model" : "source-cell",
+      externalNameSource,
+      terminalOrderSource: "cdf",
       variant,
       externalDefinitionId: definitionId,
     };
