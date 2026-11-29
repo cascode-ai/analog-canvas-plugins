@@ -101,6 +101,38 @@ test("two masters that claim one subcircuit name stop with both masters named", 
     error.details.masters.includes("stdcells/INVD1") && error.details.masters.includes("otherlib/INVD1"));
 });
 
+test("a box rule names the subcircuit for its master", async () => {
+  const input = logic();
+  input.instances[1].library = "otherlib";
+  const rule = { symbol: "generic-box", externalName: "INVD1_OTHER" };
+  const { project, report } = await convertDesign(input, { version: 1, devices: { "otherlib/INVD1": rule } }, { runtime });
+  assert.deepEqual(Object.keys(declarations(project)).sort(), ["DFQD1", "INVD1", "INVD1_OTHER"]);
+  const representation = report.representations.find((r) => r.instanceId === "I1");
+  assert.deepEqual([representation.externalName, representation.externalNameSource], ["INVD1_OTHER", "rule"]);
+});
+
+test("differently evaluated masters of one cell share its declaration and keep their own boxes", async () => {
+  const input = logic();
+  // I1's evaluated symbol puts ZN on the south side of a wider body.
+  const own = structuredClone(input.symbols.find((s) => s.id === "INVD1-symbol"));
+  own.id = "INVD1-symbol-I1";
+  own.shapes[0].bbox = [[-0.2, -0.1], [0.2, 0.1]];
+  own.terminals.find((t) => t.name === "ZN").pins = [{ localCenter: [0, -0.2], worldCenter: [0, -0.2], instanceId: null }];
+  input.symbols.push(own);
+  const i1 = input.instances[1];
+  i1.symbolId = own.id;
+  i1.terminals.find((t) => t.name === "ZN").pins = [{ localCenter: [0, -0.2], worldCenter: [1, -0.2], instanceId: null }];
+  const boxes = { version: 1, devices: { "stdcells/INVD1": { symbol: "generic-box" } } };
+  const result = await convertDesign(input, boxes, { runtime, canvas });
+  assert.deepEqual(declarations(result.canvasProject).INVD1, cells.INVD1.order);
+  const [cell] = readReverseBindings(result.canvasProject).documents;
+  const [i0, i1Row] = ["I0", "I1"].map((id) => cell.resolved.find((r) => r.sourceInstanceId === id).current);
+  assert.match(i0.symbolId, /^external-subcircuit-symbol-/);
+  assert.match(i1Row.symbolId, /^virtuoso-box-/);
+  assert.deepEqual([i0.targetName, i1Row.targetName], ["INVD1", "INVD1"]);
+  assert.equal(result.validation.retainedConnectivityReadback, "passed");
+});
+
 test("a box takes the CDF order that lists exactly its pins, else the master's pin order", async () => {
   const input = logic();
   // An LVS netlister may add pins the symbol does not draw; that order does not describe this box.

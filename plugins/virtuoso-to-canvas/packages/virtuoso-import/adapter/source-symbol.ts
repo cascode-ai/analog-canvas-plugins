@@ -202,9 +202,8 @@ export function sourceArtwork(
   return { layout, component: captured(definition, layout, primitives), shapes, reason: 'source-artwork' };
 }
 
-// A mixed Project must capture its fallback boxes as well as its native and source artwork.
-export function boxArtwork(definition: ExternalSubcircuitDefinition, box: BlockSymbol) {
-  const { width, height } = definition.presentation.minimumBodySize;
+function boxPrimitives(layout: ExternalSubcircuitDefinition, box: BlockSymbol) {
+  const { width, height } = layout.presentation.minimumBodySize;
   const primitives: Primitive[] = [rectangle({ x: -width / 2, y: -height / 2 }, { x: width / 2, y: height / 2 })];
   for (const { direction, at } of box.pins) {
     const to = { ...at };
@@ -214,7 +213,21 @@ export function boxArtwork(definition: ExternalSubcircuitDefinition, box: BlockS
     if (direction === 'south') to.y = height / 2;
     primitives.push({ kind: 'line', from: at, to });
   }
-  const { symbol } = captured(definition, box, primitives);
+  return primitives;
+}
+
+// A box drawn from another evaluated layout binds to the shared declaration, as source artwork does.
+export function boundBoxArtwork(definition: ExternalSubcircuitDefinition, layout: ExternalSubcircuitDefinition, box: BlockSymbol) {
+  const { symbol, circuitBinding } = captured(definition, box, boxPrimitives(layout, box));
+  return {
+    symbol: { ...symbol, pins: symbol.pins.map(pin => ({ ...pin, presentation: { ...pin.presentation, showName: true } })) },
+    circuitBinding,
+  };
+}
+
+// A mixed Project must capture its fallback boxes as well as its native and source artwork.
+export function boxArtwork(definition: ExternalSubcircuitDefinition, box: BlockSymbol) {
+  const { symbol } = captured(definition, box, boxPrimitives(definition, box));
   const { name, presentation, terminals } = definition;
   return {
     generatedFrom: { name, presentation, terminals },

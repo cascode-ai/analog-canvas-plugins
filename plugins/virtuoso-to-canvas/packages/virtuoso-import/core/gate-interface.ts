@@ -19,19 +19,24 @@ export function gateVariant(pins: string[]): "supply-pins" | "signal-pins" {
 
 type Instance = Snapshot["instances"][number];
 
-function cdfOrders(instance: Instance, simulator?: string) {
+function simulators(instance: Instance, simulator?: string) {
   const evidence = instance.simulationInfo;
-  return (evidence?.status === "available" ? evidence.simulators : [])
-    .filter(
-      (item) =>
-        item.termOrder !== null && (!simulator || item.name === simulator),
-    )
+  return (evidence?.status === "available" ? evidence.simulators : []).filter(
+    (item) => !simulator || item.name === simulator,
+  );
+}
+
+function cdfOrders(instance: Instance, simulator?: string) {
+  return simulators(instance, simulator)
+    .filter((item) => item.termOrder !== null)
     .map((item) =>
       Array.isArray(item.termOrder)
         ? item.termOrder
         : item.termOrder!.trim().split(/\s+/),
     );
 }
+
+export type ExternalNameSource = ReturnType<typeof externalName>["source"];
 
 /** The subcircuit a netlist calls for an OA master: the rule's name, else its one CDF model name, else the cell. */
 export function externalName(
@@ -40,11 +45,10 @@ export function externalName(
 ) {
   if (mapping.externalName)
     return { name: mapping.externalName, source: "rule" as const };
-  const evidence = instance.simulationInfo;
   const models = new Set(
-    (evidence?.status === "available" ? evidence.simulators : [])
-      .filter((s) => !mapping.externalSimulator || s.name === mapping.externalSimulator)
-      .flatMap((s) => (s.modelName?.trim() ? [s.modelName.trim()] : [])),
+    simulators(instance, mapping.externalSimulator).flatMap((s) =>
+      s.modelName?.trim() ? [s.modelName.trim()] : [],
+    ),
   );
   if (models.size > 1)
     throw new BackendError(

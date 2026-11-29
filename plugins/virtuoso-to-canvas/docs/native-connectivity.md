@@ -2,7 +2,7 @@
 
 Both `convert` and `native-convert` retain the original Cell snapshot in the Project's copied source files. Each mapped occurrence records its Canvas instance ID, original array member, OA master library/cell/view and source-to-electrical-pin mapping. The snapshot includes captured CDF, parameters, symbols and coordinates, including source objects omitted from the drawing. Sharing the Project shares that source data. `bind-child` retains the evidence for each Cell and updates the identity of explicitly rebound callers. Edited Canvas connections and parameters remain authoritative.
 
-A mapped logic symbol, an unmapped master's source artwork and a box call an external subcircuit. All instances of one OA master share its declaration. Its name comes from the mapping's `externalName`, then an unambiguous simulator CDF model name, then the OA cell name; `externalSimulator` selects the simulator. Two masters cannot claim one name. A box takes the CDF terminal order when it lists exactly the master's pins, else the master's pin order; the report's `representations` records `terminalOrderSource`. To include a real implementation, pass `--model-library FILE` to either conversion with a local Canvas MCP. The UTF-8 JSON file supplies the original library text and the subcircuits to bind. For example:
+A mapped logic symbol, an unmapped master's source artwork and a box call an external subcircuit. All instances of one OA master share its declaration. Its name comes from the mapping's `externalName`, then the CDF model name, then the OA cell name. When the simulators name different models, or two masters arrive at one name, conversion stops with `EXTERNAL_NAME_CONFLICT`; set `externalSimulator` or `externalName` on the device's rule. A box takes the CDF terminal order when it lists exactly the master's pins, else the master's pin order; the report's `representations` records `terminalOrderSource`. To include a real implementation, pass `--model-library FILE` to either conversion with a local Canvas MCP. The UTF-8 JSON file supplies the original library text and the subcircuits to bind. For example:
 
 ```json
 {"language":"spice","entry":"cells.spi","files":[{"path":"cells.spi","text":".subckt demo IN OUT\nR1 IN OUT 1k\n.ends demo\n"}],"subcircuits":["demo"]}
@@ -63,7 +63,7 @@ Every participating net needs an existing electrical anchor. The command retains
 
 ## Bind a converted child Cell
 
-Use `bind-child` when an external symbol in a parent schematic has a separately converted implementation. Both input files must be schema 87 Projects. The command adds the child's reachable Cell hierarchy and component definitions, then links every caller of the selected external definitions to one native hierarchical block.
+Use `bind-child` when an external symbol in a parent schematic has a separately converted implementation. Both input files must be schema 87 Projects. The command adds the child's reachable Cell hierarchy and component definitions, then links every caller of the selected external definitions to one native hierarchical block. All instances of one OA master share a definition, so selecting one of them rebinds them all.
 
 ```sh
 node dist/packages/cli/src/main.js bind-child parent.icproj.json \

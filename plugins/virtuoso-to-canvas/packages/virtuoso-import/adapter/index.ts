@@ -266,7 +266,7 @@ export async function convertDesign(
   const scaleFit = requestedScale === "auto" ? estimateSourceScale(snapshot, mappings, table.symbols) : undefined;
   const scale = requestedScale === "auto" ? scaleFit!.scale : requestedScale;
   const boxes=createGenericBoxes(snapshot,mappings,scale,projection?.unmappedInstances);
-  const needsCapture=Object.values(boxes.instances).some(box=>box.sourceArtwork) ||
+  const needsCapture=Object.values(boxes.instances).some(box=>box.sourceArtwork || box.boundBox) ||
     [...mappings.values()].some(mapping=>nativeGates.includes(mapping.symbol));
   const builtins: CapturedComponent[] = needsCapture ? JSON.parse(await readFile(
     path.join(options.runtime.root,'packages/virtuoso-import/engine/canvas-components.json'),'utf8')) : [];
@@ -274,13 +274,14 @@ export async function convertDesign(
   // One subcircuit name belongs to one declaration, whether a box or a mapped gate declares it.
   const claimed=new Map<string,{definitionId:string;master:string}>();
   for (const i of snapshot.instances) {
-    const external=boxes.instances[i.id] ?? (gates.instances[i.id] && {...gates.instances[i.id]!,definitionId:gates.instances[i.id]!.externalDefinitionId});
-    if (!external) continue;
-    const master=i.library+'/'+i.cell, previous=claimed.get(external.externalName.toLowerCase());
-    if (previous && previous.definitionId!==external.definitionId)
-      throw new BackendError('EXTERNAL_NAME_CONFLICT','Two masters declare the same external subcircuit name: '+external.externalName,
+    const box=boxes.instances[i.id], gate=gates.instances[i.id];
+    const [name,definitionId]=box ? [box.externalName,box.definitionId] : gate ? [gate.externalName,gate.externalDefinitionId] : [];
+    if (!name || !definitionId) continue;
+    const master=i.library+'/'+i.cell, previous=claimed.get(name.toLowerCase());
+    if (previous && previous.definitionId!==definitionId)
+      throw new BackendError('EXTERNAL_NAME_CONFLICT','Two masters declare the same external subcircuit name: '+name,
         {masters:[previous.master,master]});
-    claimed.set(external.externalName.toLowerCase(),{definitionId:external.definitionId,master});
+    claimed.set(name.toLowerCase(),{definitionId,master});
   }
   for (const net of snapshot.nets)
     if (busMode==='reject' && typeof net.numBits === "number" && net.numBits > 1)
@@ -409,7 +410,7 @@ export async function convertDesign(
         reason:box?.reason ?? 'mapped-native',
         shapes:box?.shapes ?? describeShapes(sourceMasters.get(instance.symbolId)!,'mapped-native')}];
     });
-    if (sourceSymbols.length || gates.components.length) {
+    if (needsCapture) {
       const available=new Map([...builtins,...boxes.components,...gates.components].map(c => [c.symbol.id,c]));
       const used=new Set(written.documents.flatMap(d => d.instances.map(i => i.symbolId)));
       written.componentDefinitions=[...used].sort().map(id => {

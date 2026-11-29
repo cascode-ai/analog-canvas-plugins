@@ -25,7 +25,7 @@
 
 ## 当前能转换的标准符号
 
-在 `catalog` 的 `result.symbols` 或准备结果 `catalog.json` 的 `symbols` 中选择 `conversion: "supported"` 的条目，按其 `pins` 和 `mappingParameters` 填写目标名称。例如 `resistor` 的引脚为 `1` 和 `2`，阻值参数为 `value`。目录来自此版本锁定的 Canvas MCP。另支持 `{ "symbol": "generic-box" }`，使用原生外部子电路方框，无需填写引脚映射。
+在 `catalog` 的 `result.symbols` 或准备结果 `catalog.json` 的 `symbols` 中选择 `conversion: "supported"` 的条目，按其 `pins` 和 `mappingParameters` 填写目标名称。例如 `resistor` 的引脚为 `1` 和 `2`，阻值参数为 `value`。目录来自此版本锁定的 Canvas MCP。另支持 `{ "symbol": "generic-box" }`，使用原生外部子电路方框，无需填写引脚映射。方框规则也可以写 `externalName` 和 `externalSimulator`，含义与下面的逻辑门相同。
 
 `buffer`、`inverter`、`nand-gate`、`nand-gate-3`、`nor-gate`、`nor-gate-3`、`d-flip-flop-q` 和 `delay-cell` 使用 Canvas 原生符号绘图，外部子电路按源 cell 名、源针名和 CDF 端序声明。例如：
 
@@ -63,6 +63,8 @@
 - `null` 或没有规则时，优先使用源符号的器件层轮廓和引脚坐标，保留每个引脚的网络。支持线、折线、矩形、多边形。轮廓或引脚位置不完整时，使用带原引脚名的通用方框。
 - `{"omit": true}`：明确省略该类型的所有实例。不是只省略某一个实例；需逐实例例外时当前应先停止，不要误用类型级规则。
 - 显式 `{"symbol":"generic-box"}` 总是使用通用方框。方框依据原引脚坐标推断边与排列。错误的显式规则会报错。源符号和方框均表示最多 128 个外部引脚，内部电路和仿真模型需另行提供。
+- 同一 OA master 的所有实例共用一个外部子电路声明。名称依次取规则的 `externalName`、CDF 的 model 名、cell 名。CDF 给出多个不同 model 名，或两个 master 得出同一名称时，转换报 `EXTERNAL_NAME_CONFLICT`，需在规则里用 `externalSimulator` 或 `externalName` 指定。端序取恰好列出全部引脚的 CDF 端序，否则用 master 的引脚顺序，`representations` 的 `terminalOrderSource` 记录来源。用 `--model-library` 提供 PDK 标准单元网表即可绑定这些子电路。
+- 同一端子有多个引脚图形时使用方框。方框按第一个图形摆放，各图形上的连线都接到这一个引脚，`mergedPinFigures` 列出这些端子。
 - 原图本来悬空的方框引脚仍保留，未连接警告记录在 `validation.sourceUnconnectedBoxPins` 中，不阻止导出；不会自动添加“故意不连接”标记。其他 ERC 错误继续阻止导出。
 
 `report.json` 的 `representations` 按保留的源实例列出 `instanceId`、原快照中的 `sourceSymbolId`、目标 `targetSymbolId`、表示方式 `kind` 和选择原因 `reason`。每个源图元的 `shapes` 条目给出 ID、层、类型、保留或省略及原因。源符号保留单层器件轮廓，文字和非器件层图元单独记录为省略。器件层出现不支持的轮廓、带宽线条、未展开嵌套图形或无法验证的变换时，该实例整体使用方框。`sourceSymbols` 和 `genericBoxes` 分别列出使用两种表示的源实例 ID。

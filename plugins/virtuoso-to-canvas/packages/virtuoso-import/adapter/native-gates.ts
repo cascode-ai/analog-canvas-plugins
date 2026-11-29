@@ -10,6 +10,7 @@ import {
   externalOrder,
   gateVariant,
   nativeGates,
+  type ExternalNameSource,
 } from "../core/gate-interface.js";
 
 type Point = { x: number; y: number };
@@ -55,7 +56,6 @@ export function captureMappedGates(
   >();
   const geometry: Record<string, { id: string; bounds: Bounds; pins: Pin[] }> =
     {};
-  const mastersByExternalName = new Map<string, string>();
   const interfaces = new Map<string, string>();
   const instances: Record<
     string,
@@ -64,24 +64,15 @@ export function captureMappedGates(
       variant: string;
       externalDefinitionId: string;
       externalName: string;
-      externalNameSource: "rule" | "cdf-model" | "source-cell";
+      externalNameSource: ExternalNameSource;
       terminalOrderSource: "cdf";
     }
   > = {};
+  // convertDesign checks that no two masters, gate or box, claim one name.
   for (const inst of snapshot.instances) {
     const mapping = mappings.get(inst.id)!;
     if (!nativeGates.includes(mapping.symbol)) continue;
-    const { name, source: externalNameSource } = externalName(inst, mapping),
-      foldedName = name.toLowerCase();
-    const masterKey = inst.library + "/" + inst.cell;
-    const previousMaster = mastersByExternalName.get(foldedName);
-    if (previousMaster && previousMaster !== masterKey)
-      throw new BackendError(
-        "EXTERNAL_NAME_CONFLICT",
-        "Two masters declare the same external subcircuit name: " + name,
-        { masters: [previousMaster, masterKey] },
-      );
-    mastersByExternalName.set(foldedName, masterKey);
+    const { name, source: externalNameSource } = externalName(inst, mapping);
     const catalogSymbolId = mapping.symbol;
     const symbol = catalog.find((c) => c.symbolId === catalogSymbolId)!;
     const original = originals.find((c) => c.symbol.id === catalogSymbolId);

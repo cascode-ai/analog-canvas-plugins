@@ -26,9 +26,12 @@ connection stays in the netlist. [Settings](docs/配置参考.md)
 An unmapped standard cell, such as an inverter or a flip-flop, keeps its source
 artwork or a box with every pin. All instances of one OA master call one
 external subcircuit under the master's netlist name: the mapping's
-`externalName`, else its one CDF model name, else the cell name. Pins follow the
-CDF terminal order when it lists exactly the master's pins. Pass the PDK's
-standard-cell netlist with `--model-library FILE` to bind those subcircuits.
+`externalName`, else the CDF model name, else the cell name. If the CDF names
+two models, or two libraries share a cell name, set `externalSimulator` or
+`externalName` on that device's rule. Pins follow the CDF terminal order when it
+lists exactly the master's pins, else the master's order; `report.json` records
+which. Pass the PDK's standard-cell netlist with `--model-library FILE` to bind
+those subcircuits.
 Without it, Canvas names each missing body and writes no netlist. The Project
 keeps each instance's OA library, cell and view, which `reverse-bindings` reads
 back.
