@@ -29,7 +29,7 @@ interface ConversionReport {
   omittedPortInterfaces?: Array<{ targetNetId?: string }>;
   /** The Canvas MCP whose symbols the converter drew with. */
   canvasSymbols?: { canvasMcp?: string };
-  sourceNetIds?: Record<string,string>;
+  retainedNetEndpoints?: Array<{id:string; terminals:Array<{instanceId:string; pinName:string}>}>;
 }
 
 function expectOk(result: LocalResult): any {
@@ -107,8 +107,13 @@ export async function checkWithCanvas(project: any, report: ConversionReport, mc
     if (!svg?.data) throw new BackendError("CANVAS_CHECK_FAILED", "Canvas render returned no SVG");
     byTool("export_file");
     const checked = JSON.parse(await readFile(exported, "utf8"));
-    const nets: Array<{id:string; terminals:Array<{instanceId:string; pinName:string}>}> =
-      report.sourceNetIds && project.schemaVersion === 48 ? project.documents[0].nets : [];
+    const nets = report.retainedNetEndpoints ?? [];
+    if (report.retainedNetEndpoints) {
+      const actualIds = (checked.documents[0].nets ?? []).map((n: {id:string}) => n.id).sort();
+      const expectedIds = nets.map(n => n.id).sort();
+      if (JSON.stringify(actualIds) !== JSON.stringify(expectedIds))
+        throw new BackendError("CONNECTIVITY_MISMATCH", "Canvas read back a different set of nets");
+    }
     // Reopen the exported artifact. Portable files store route anchors and can
     // inherit instance parameters, so their JSON isn't a terminal membership table.
     await writeFile(path.join(workspace, "project.icproj.json"), JSON.stringify(checked));
@@ -127,6 +132,7 @@ export async function checkWithCanvas(project: any, report: ConversionReport, mc
     const testedWith = report.canvasSymbols?.canvasMcp ?? null;
     const validation = {
       canvasMcp: mcp.version, testedWithCanvasMcp: testedWith,
+      retainedConnectivityReadback: report.retainedNetEndpoints ? "passed" : "not-run",
       ...(testedWith && testedWith !== mcp.version ? { canvasMcpWarning:
         `Converted with Canvas MCP ${testedWith} symbols, checked with ${mcp.version}; results may differ` } : {}),
       opened: connected.mode, projectFileVersion: checked.schemaVersion,

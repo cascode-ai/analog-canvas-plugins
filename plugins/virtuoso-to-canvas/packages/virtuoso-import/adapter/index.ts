@@ -387,6 +387,8 @@ export async function convertDesign(
       });
     }
     const rawReport = await readJson("result.icproj.report.json");
+    validateConversion(snapshot, written, rawReport, mappings);
+    rawReport.retainedNetEndpoints = written.documents[0]!.nets.map(({id, terminals}) => ({id, terminals}));
     let validation: Record<string, unknown> = await readJson("result.validation.json"), svg: string | null = null;
     let check: CanvasCheck | undefined;
     if (options.canvas) {
@@ -413,7 +415,16 @@ export async function convertDesign(
       // Without Canvas only the converter's own structure checks ran.
       ...(check ? [] : ['Not checked by Canvas: run `virtuoso-to-canvas check` with a Canvas MCP, or review the drawing after Import Project File.']),
     ];
+    const genericBoxes = Object.keys(boxes.instances).filter(id => !boxes.instances[id]!.sourceArtwork);
+    const fidelity = assessFidelity(source, mappings, check?.project ?? written, rawReport, genericBoxes,
+        check?.validation.netlistDiagnostics ?? [], {
+          drawing: check ? 'rendered' : 'not-run', canvasConnectivity: check ? 'passed' : 'not-run',
+          erc: check ? (check.validation.erc.some((d: {severity:string}) => d.severity === 'error') ? 'errors' : 'passed') : 'not-run',
+          netlist: check?.validation.netlist.status ?? 'not-run',
+          bitConnectivity: snapshot.nets.some(n => Number(n.numBits)>1) ? 'not-verified' : 'scalar',
+        });
     const warningSummary = {
+      fidelity: fidelity.entries.filter(e => e.code !== 'PARAMETER_WRITTEN').length,
       messages: warnings.length,
       visual: Array.isArray(validation.visualWarnings)
         ? validation.visualWarnings.length
@@ -425,7 +436,6 @@ export async function convertDesign(
       Object.values(warningSummary).some((count) => count > 0)
         ? "success_with_warnings"
         : "success";
-    const genericBoxes = Object.keys(boxes.instances).filter(id => !boxes.instances[id]!.sourceArtwork);
     const report = {
       ...rawReport,
       warnings,
@@ -448,17 +458,10 @@ export async function convertDesign(
       retainedConnectivityVerified: true,
       sourceSymbols,
       genericBoxes,
-      fidelity: assessFidelity(source, mappings, check?.project ?? written, rawReport, genericBoxes,
-        check?.validation.netlistDiagnostics ?? [], {
-          drawing: check ? 'rendered' : 'not-run', canvasConnectivity: check ? 'passed' : 'not-run',
-          erc: check ? (check.validation.erc.some((d: {severity:string}) => d.severity === 'error') ? 'errors' : 'passed') : 'not-run',
-          netlist: check?.validation.netlist.status ?? 'not-run',
-          bitConnectivity: snapshot.nets.some(n => Number(n.numBits)>1) ? 'not-verified' : 'scalar',
-        }),
+      fidelity,
       representations,
       simplification: projection?.report ?? { simplified: false },
     };
-    validateConversion(snapshot, written, report, mappings);
     if (options.signal?.aborted)
       throw new BackendError("CANCELLED", "Conversion cancelled");
     options.onProgress?.({ stage: "convert", completed: 1, total: 1 });

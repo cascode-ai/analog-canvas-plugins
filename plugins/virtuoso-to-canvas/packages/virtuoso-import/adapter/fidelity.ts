@@ -15,6 +15,7 @@ interface Project {
 interface Evidence {
   placements: Array<{ sourceId: string; targetId: string }>;
   unconvertedShapes: string[];
+  parameterSources: Record<string, Record<string, string>>;
 }
 interface Diagnostic {
   code: string;
@@ -85,6 +86,9 @@ export function assessFidelity(
       const targetField = mapping.parameters[name];
       const present =
         targetField !== undefined && Object.hasOwn(parameters, targetField);
+      const written =
+        present &&
+        Object.hasOwn(raw.parameterSources[inst.id] ?? {}, targetField);
       entries.push({
         instanceId: inst.id,
         sourceField: name,
@@ -92,16 +96,20 @@ export function assessFidelity(
         targetField,
         targetValue: present ? parameters[targetField!] : null,
         impact: "electrical",
-        code: present
+        code: written
           ? "PARAMETER_WRITTEN"
-          : targetField
-            ? "PARAMETER_ABSENT"
-            : "PARAMETER_UNMAPPED",
-        reason: present
+          : present
+            ? "TARGET_DEFAULT"
+            : targetField
+              ? "PARAMETER_ABSENT"
+              : "PARAMETER_UNMAPPED",
+        reason: written
           ? "Target project value; source and target electrical semantics require library evidence"
-          : targetField
-            ? "Mapped parameter is absent from the delivered instance"
-            : "No parameter rule; effect on device behavior is unverified",
+          : present
+            ? "The target supplies this value; the converter wrote no source parameter"
+            : targetField
+              ? "Mapped parameter is absent from the delivered instance"
+              : "No parameter rule; effect on device behavior is unverified",
       });
     }
     if (genericBoxes.includes(inst.id))
