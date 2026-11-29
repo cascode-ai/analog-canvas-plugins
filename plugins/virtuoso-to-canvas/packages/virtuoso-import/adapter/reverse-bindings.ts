@@ -5,6 +5,7 @@ import { evidenceIdentity, evidencePath } from "./source-evidence.js";
 const id = z.string().min(1);
 const target = z.looseObject({
   kind: id,
+  deviceClass: id.optional(),
   name: id.optional(),
   childDocumentId: id.optional(),
   definitionId: id.optional(),
@@ -43,7 +44,7 @@ const document = z.looseObject({
 });
 const component = z.looseObject({
   symbol: z.looseObject({ id, pins: z.array(named) }),
-  electrical: z.looseObject({ deviceClass: id }).optional(),
+  electrical: z.object({ deviceClass: id, mosBulkClass: id.optional(), targetPolicy: id.optional() }).optional(),
 });
 const project = z.looseObject({
   schemaVersion: z.number().int(),
@@ -195,6 +196,7 @@ function resolveDocument(p: Project, d: Document, source: FileSource | undefined
       reference: i.name ?? i.reference ?? null,
       symbolId,
       target: binding,
+      electrical: definition?.electrical ?? null,
       kind,
       coordinate: i.coordinate !== undefined ? i.coordinate : point ? [point.x, point.y] : null,
       rotation: i.rotation ?? i.placement?.rotation ?? defaults.rotation ?? p.defaults?.instance?.rotation ?? 0,
@@ -250,6 +252,8 @@ const eda = z.looseObject({
             id,
             deviceClass: id,
             kind: id.nullish(),
+            sourceTarget: id.nullish(),
+            sourceInvocationKind: id.optional(),
             nodes: z.array(z.looseObject({ sourcePinName: id, pinName: id })),
             sourceExpandedFrom: z.unknown().optional(),
           }),
@@ -260,6 +264,43 @@ const eda = z.looseObject({
 });
 type BindingReport = ReturnType<typeof readReverseBindings>;
 type Resolved = BindingReport["documents"][number]["resolved"][number];
+
+// Only the device classes defined by eda-source-v1 can yield a Bridge key.
+const edaClasses = new Set(["mos", "resistor", "capacitor", "inductor", "voltage-source", "current-source"]);
+type ProjectedDevice = z.infer<typeof eda>["circuits"][number]["instances"][number];
+function checkProjectedDevice(current: Resolved["current"], projected: ProjectedDevice) {
+  const { symbolId, target, electrical } = current;
+  const symbolPolarity = symbolId === "nmos" || symbolId === "pmos" ? symbolId : undefined;
+  const symbolClass = symbolPolarity
+    ? "mos"
+    : symbolId === "pulse-voltage-source"
+      ? "voltage-source"
+      : edaClasses.has(symbolId)
+        ? symbolId
+        : undefined;
+  const classes = new Set([symbolClass, target?.deviceClass, electrical?.deviceClass].filter((c): c is string => !!c));
+  const [expectedClass] = classes;
+  if (classes.size !== 1 || !expectedClass || !edaClasses.has(expectedClass)) return "current-device-class-unverified";
+  if (projected.deviceClass !== expectedClass) return "projected-device-class-mismatch";
+  if (expectedClass === "mos") {
+    const polarities = new Set([symbolPolarity, electrical?.mosBulkClass].filter((v): v is string => !!v));
+    const [polarity] = polarities;
+    if (polarities.size !== 1 || (polarity !== "nmos" && polarity !== "pmos")) return "current-mos-polarity-unverified";
+    if (projected.kind !== polarity) return "projected-mos-polarity-mismatch";
+  } else if (projected.kind != null) return "projected-device-class-mismatch";
+  const subcircuit = target?.kind === "external-subcircuit" || target?.kind === "subcircuit";
+  if (expectedClass === "mos" && !subcircuit && target?.kind !== "model") return "current-target-unverified";
+  const implicitPrimitive =
+    !target &&
+    expectedClass !== "mos" &&
+    (electrical?.targetPolicy === "builtin" || (!electrical?.targetPolicy && symbolClass));
+  if (!subcircuit && target?.kind !== "model" && target?.kind !== "primitive" && !implicitPrimitive)
+    return "current-target-unverified";
+  const name = subcircuit || target?.kind === "model" ? current.targetName : null;
+  if ((subcircuit || target?.kind === "model") && !name) return "current-target-unverified";
+  if (projected.sourceTarget !== name || projected.sourceInvocationKind !== (subcircuit ? "subcircuit" : "primitive"))
+    return "projected-target-mismatch";
+}
 
 /** #2711 selects one master and one pin map per process device key, shared by all Cells. */
 export function checkBridgeDeviceKeys(report: BindingReport, input: unknown) {
@@ -296,6 +337,11 @@ export function checkBridgeDeviceKeys(report: BindingReport, input: unknown) {
               ? "no-matching-project-instance"
               : "missing-process-key",
         });
+        continue;
+      }
+      const mismatch = checkProjectedDevice(b.current, i);
+      if (mismatch) {
+        unresolved.push({ documentId, instanceId, reason: mismatch });
         continue;
       }
       const pins = i.nodes.map((n) => [n.pinName, b.canvasToSourcePins[n.sourcePinName]] as const);

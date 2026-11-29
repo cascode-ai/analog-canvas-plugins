@@ -201,6 +201,8 @@ test("the Bridge process map can distinguish neither two OA masters with one dev
   const items = ["R1", "R2"].map((k) => ({
     id: "part-" + k,
     deviceClass: "resistor",
+    sourceTarget: null,
+    sourceInvocationKind: "primitive",
     nodes: [
       { sourcePinName: "1", pinName: "P", netName: "updated" },
       { sourcePinName: "2", pinName: "N", netName: "lo" },
@@ -218,6 +220,63 @@ test("the Bridge process map can distinguish neither two OA masters with one dev
   const stale = checkBridgeDeviceKeys(b, projection);
   assert.ok(stale.unresolved.some((i) => i.reason === "no-matching-project-instance"));
   assert.ok(stale.unresolved.some((i) => i.reason === "not-in-projection" && i.instanceId === "part-R2"));
+});
+test("Bridge rejects stale polarity, class, invocation and model after matching a MOS instance and all four pins", () => {
+  const e = evidence(),
+    names = ["D", "G", "S", "B"],
+    target = { kind: "model", deviceClass: "mos", name: "demo_n" };
+  e.instances = e.instances.slice(0, 1);
+  e.snapshot.instances = e.snapshot.instances.slice(0, 1);
+  e.snapshot.shapes = [];
+  e.snapshot.nets = [];
+  const terminals = names.map((name) => ({ name, netId: null, pins: [] }));
+  e.snapshot.symbols[0].terminals = terminals;
+  e.snapshot.instances[0].terminals = terminals;
+  e.instances[0].canvasIdentity = { symbolId: "nmos", target };
+  e.instances[0].pinMap = Object.fromEntries(names.map((n) => [n, n]));
+  const p = project(e);
+  p.documents[0].instances = [{ id: "part-R1", type: "nmos", target }];
+  p.componentDefinitions = [
+    {
+      symbol: { id: "nmos", pins: names.map((name) => ({ name })) },
+      electrical: { deviceClass: "mos", mosBulkClass: "nmos" },
+    },
+  ];
+  const b = readReverseBindings(p),
+    part = {
+      id: "part-R1",
+      deviceClass: "mos",
+      kind: "nmos",
+      sourceTarget: "demo_n",
+      sourceInvocationKind: "primitive",
+      nodes: names.map((n) => ({ sourcePinName: n, pinName: n })),
+    };
+  const check = (override = {}) =>
+    checkBridgeDeviceKeys(b, {
+      schema: "analog-canvas-eda-source-v1",
+      circuits: [{ sourceDocumentId: "main", cellName: "demo", instances: [{ ...part, ...override }] }],
+    });
+  assert.equal(check().deviceKeysCompatible, true);
+  for (const override of [
+    { kind: "pmos" },
+    { deviceClass: "resistor" },
+    { sourceTarget: "obsolete_n" },
+    { sourceInvocationKind: "subcircuit" },
+    { sourceTarget: undefined },
+  ]) {
+    const r = check(override);
+    assert.equal(r.deviceKeysCompatible, false, JSON.stringify(override));
+    assert.equal(r.instances.length, 0);
+    assert.equal(r.unresolved.length, 1);
+  }
+  // The symbol and electrical definition contradict each other. Neither can justify a process key.
+  p.componentDefinitions[0].electrical.mosBulkClass = "pmos";
+  const unproven = checkBridgeDeviceKeys(readReverseBindings(p), {
+    schema: "analog-canvas-eda-source-v1",
+    circuits: [{ sourceDocumentId: "main", cellName: "demo", instances: [part] }],
+  });
+  assert.equal(unproven.deviceKeysCompatible, false);
+  assert.equal(unproven.unresolved[0].reason, "current-mos-polarity-unverified");
 });
 test("CLI exposes unresolved bindings in a machine-readable offline bundle", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "vtc-reverse-"));
