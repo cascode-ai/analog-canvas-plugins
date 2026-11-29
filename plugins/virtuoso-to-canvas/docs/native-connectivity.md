@@ -1,6 +1,10 @@
 # Native buses and instance arrays
 
-`native-connectivity` takes a schema 87 Canvas Project with placed devices and existing scalar nets. Its plan describes the array member order, signal names and wire geometry in the top Cell. Obtain member order and signal identities from the source design. The Virtuoso snapshot exporter and the ordinary `convert` command still require arrays to be expanded separately.
+`VCExportSchematic` and `VCExportCell` capture ordered instance, pin, port and net members from the open OA Cell. The optional `nativeConnectivity` field also records the independent `signal.memInstTerms` and `signal.memTerms` backlinks. If the OA calls are unavailable the exporter appends a warning and retains the original snapshot fields. For an explicitly minimal snapshot call `VCExportSchematic(path cv nil)`.
+
+Run `native-evidence SNAPSHOT --out NEW_DIRECTORY` to produce `members.json`, or call `readNativeConnectivity(snapshot)` in the SDK. Both compare widths, ordered net names, and the complete multiset of forward and reverse terminal memberships. The output gives source instance groups, scalar member names, each pin's signal and each port's signal and direction. A broadcast supply can legitimately appear several times. Arrays with multi-bit master pins need evidence disambiguating the two member dimensions. Older snapshots work with the existing scalar import commands and require a fresh OA export for native member evidence.
+
+`native-connectivity` takes a schema 87 Canvas Project with placed devices and existing scalar nets. Its plan describes the array member order, signal names and wire geometry in the top Cell. The ordinary `convert` command still requires arrays to be expanded separately.
 
 ```sh
 node dist/packages/cli/src/main.js native-connectivity scalar.icproj.json \

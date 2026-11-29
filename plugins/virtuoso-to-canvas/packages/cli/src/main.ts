@@ -24,6 +24,7 @@ import {
   saveMappings,
   MappingTableSchema,
   validateSnapshot,
+  readNativeConnectivity,
   resolveUserConfig,
   presentationFromUserConfig,
   PresentationConfigSchema,
@@ -228,6 +229,7 @@ const help = `Offline Virtuoso to Analog Canvas converter (no Bridge or LLM)
   convert SNAPSHOT --out DIRECTORY [--project-file NAME.icproj.json] [--flat] [--replace] [--config FILE] [--mappings FILE] [--scale NUMBER|auto] [--bus-mode reject|bundled] [--disabled-instances keep|omit] [--isolated-ports keep|omit] [--unmapped-devices generic-box|error] [--canvas-mcp PATH]
   check PROJECT.icproj.json --out NEW_DIRECTORY [--report REPORT.json] [--canvas-mcp PATH]
   native-connectivity PROJECT.icproj.json --settings PLAN.json --out NEW_DIRECTORY [--canvas-mcp PATH]
+  native-evidence SNAPSHOT --out NEW_DIRECTORY
   config [FILE]
 Default personal files: INSTALLATION/personal/config.json and personal/mappings.json.
 Canvas check: convert and check open the result with a Canvas MCP in local mode (--canvas-mcp, else CANVAS_MCP;
@@ -277,6 +279,7 @@ const allowed: Record<string, string[]> = {
   ],
   check: ["out", "report", "canvas-mcp"],
   "native-connectivity": ["settings", "out", "canvas-mcp"],
+  "native-evidence": ["out"],
   catalog: [],
   defaults: [],
   config: [],
@@ -368,6 +371,13 @@ async function main() {
       return;
     }
     if (!input) throw new BackendError("ARGUMENT_ERROR", "Input path required");
+    if (command === "native-evidence") {
+      const out = required("out"), result = readNativeConnectivity(await json(input));
+      await bundle(out, { "members.json": encode(result) });
+      process.stdout.write(encode({ ok: true, status: "success", output: path.resolve(out),
+        result: { endpoints: result.endpoints.length, ports: result.ports.length } }));
+      return;
+    }
     if (command === "native-connectivity") {
       if (!canvas) throw new BackendError("CANVAS_MCP_REQUIRED", "native-connectivity needs a local Canvas MCP");
       const out = required("out");

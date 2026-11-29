@@ -17,9 +17,25 @@ const Terminal = z.looseObject({
   netId: z.string().nullable(),
   pins: z.array(Pin),
 });
+const memberName = z.string().min(1);
+const memberNames = z.array(memberName);
+const memberWidth = z.number().int().nonnegative().nullable();
+const memberOffset = z.number().int().nonnegative();
+export const NativeConnectivityEvidenceSchema = z.strictObject({
+  version: z.literal(1),
+  instances: z.array(z.strictObject({ id: memberName, members: memberNames })),
+  nets: z.array(z.strictObject({ id: memberName, members: memberNames, signalNames: memberNames })),
+  pins: z.array(z.strictObject({ instanceId: memberName, pin: memberName, members: memberNames,
+    masterWidth: memberWidth, width: memberWidth, widthOK: z.boolean() })),
+  ports: z.array(z.strictObject({ id: memberName, members: memberNames, width: memberWidth })),
+  signals: z.array(z.strictObject({ name: memberName,
+    pins: z.array(z.strictObject({ instanceId: memberName, pin: memberName, offset: memberOffset })),
+    ports: z.array(z.strictObject({ id: memberName, offset: memberOffset })) })),
+});
 export const SnapshotSchema = z.looseObject({
   format: z.literal("analog-agent.schematic"),
   schemaVersion: z.literal(1),
+  nativeConnectivity: NativeConnectivityEvidenceSchema.optional(),
   source: z.looseObject({
     library: z.string(),
     cell: z.string(),

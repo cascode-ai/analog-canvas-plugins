@@ -22,6 +22,7 @@ import {
 export * from "./contracts.js";
 export * from "./mapping-table.js";
 export * from "./user-config.js";
+export {readNativeConnectivity} from "./native-evidence.js";
 
 export function stable(value: unknown): string {
   if (Array.isArray(value)) return "[" + value.map(stable).join(",") + "]";
