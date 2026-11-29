@@ -11,7 +11,7 @@ export interface CanvasCheck {
   /** The Project as Canvas exports it, at its current file version. */
   project: any;
   svg: string;
-  validation: Record<string, unknown> & { counts: unknown };
+  validation: Record<string, unknown> & { counts: unknown; erc: Diagnostic[]; netlistDiagnostics: Diagnostic[]; netlist: {status?: string} };
   blocking: boolean;
   warnings: boolean;
 }
@@ -29,6 +29,7 @@ interface ConversionReport {
   omittedPortInterfaces?: Array<{ targetNetId?: string }>;
   /** The Canvas MCP whose symbols the converter drew with. */
   canvasSymbols?: { canvasMcp?: string };
+  sourceNetIds?: Record<string,string>;
 }
 
 function expectOk(result: LocalResult): any {
@@ -106,6 +107,20 @@ export async function checkWithCanvas(project: any, report: ConversionReport, mc
     if (!svg?.data) throw new BackendError("CANVAS_CHECK_FAILED", "Canvas render returned no SVG");
     byTool("export_file");
     const checked = JSON.parse(await readFile(exported, "utf8"));
+    const nets: Array<{id:string; terminals:Array<{instanceId:string; pinName:string}>}> =
+      report.sourceNetIds && project.schemaVersion === 48 ? project.documents[0].nets : [];
+    // Reopen the exported artifact. Portable files store route anchors and can
+    // inherit instance parameters, so their JSON isn't a terminal membership table.
+    await writeFile(path.join(workspace, "project.icproj.json"), JSON.stringify(checked));
+    const reads = nets.length ? await runLocal(mcp, workspace,
+      nets.map(n => ({tool:"inspect", args:{target:{kind:"net", id:n.id}}}))) : [];
+    const membership = (pins: Array<{instanceId:string; pinName:string}>) =>
+      pins.map(p => JSON.stringify([p.instanceId, p.pinName])).sort();
+    for (const [index, net] of nets.entries()) {
+      const readback = expectOk(reads[index]!);
+      if (JSON.stringify(membership(readback.terminals)) !== JSON.stringify(membership(net.terminals)))
+        throw new BackendError("CONNECTIVITY_MISMATCH", "Canvas read back different endpoints for net " + net.id);
+    }
     const classes = classify(diagnostics, project, report);
     const blocking = classes.blockingErc.length + classes.blockingVisual.length > 0;
     // Local mode changes with each MCP release; name the one the symbols came from.

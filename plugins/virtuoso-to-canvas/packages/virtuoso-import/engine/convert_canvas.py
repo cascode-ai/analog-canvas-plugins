@@ -173,6 +173,7 @@ def convert(data, config, presentation=None):
                "structureRevision": 0, "topDocumentId": doc_id, "documents": [document],
                "externalSubcircuitDefinitions": config.get("externalDefinitions", []), "simulationSetups": []}
     net_ids = {n["id"]: uid("net", doc_id, n["id"]) for n in data["nets"]}
+    report["sourceNetIds"] = net_ids
     instance_ids = {i["id"]: uid("instance", doc_id, i["id"]) for i in data["instances"]}
     endpoints = defaultdict(lambda: defaultdict(list))
     hidden_bulk = defaultdict(set)

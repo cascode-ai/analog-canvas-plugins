@@ -153,6 +153,9 @@ test("explicit pin omission keeps shared nets and original snapshot", async () =
   assert.equal(result.report.sourceConnectivityVerified, false);
   assert.equal(result.report.retainedConnectivityVerified, true);
   assert.equal(result.report.simplification.simplified, true);
+  assert.deepEqual(result.report.fidelity.entries.filter(e => e.code === 'PIN_OMITTED')
+    .map(e => [e.instanceId,e.sourceField,e.sourceValue,e.targetValue]),
+    s.instances.map(i => [i.id,'ISO','GND',null]));
   assert.deepEqual(ercFindings(result.validation.erc), DESIGN_VARIABLE_WARNINGS);
 });
 test("explicit device omission projects net membership without removing peers", () => {

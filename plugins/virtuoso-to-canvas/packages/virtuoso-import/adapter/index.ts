@@ -3,6 +3,7 @@ import path from "node:path";
 import os from "node:os";
 import { spawn } from "node:child_process";
 import {createGenericBoxes} from './generic-box.js';
+import {assessFidelity} from './fidelity.js';
 import {checkWithCanvas, type CanvasCheck} from './canvas-check.js';
 import type {CanvasMcp} from '../../canvas-local/index.js';
 import {
@@ -413,6 +414,7 @@ export async function convertDesign(
       Object.values(warningSummary).some((count) => count > 0)
         ? "success_with_warnings"
         : "success";
+    const genericBoxes = Object.keys(boxes.instances).filter(id => !boxes.instances[id]!.sourceArtwork);
     const report = {
       ...rawReport,
       warnings,
@@ -433,8 +435,15 @@ export async function convertDesign(
       isolatedPorts: {mode:isolatedPorts, ids:projection?.report.isolatedPorts ?? []},
       unmappedDevices,
       retainedConnectivityVerified: true,
-      genericBoxes: Object.keys(boxes.instances).filter(id => !boxes.instances[id]!.sourceArtwork),
       sourceSymbols,
+      genericBoxes,
+      fidelity: assessFidelity(source, mappings, check?.project ?? written, rawReport, genericBoxes,
+        check?.validation.netlistDiagnostics ?? [], {
+          drawing: check ? 'rendered' : 'not-run', canvasConnectivity: check ? 'passed' : 'not-run',
+          erc: check ? (check.validation.erc.some((d: {severity:string}) => d.severity === 'error') ? 'errors' : 'passed') : 'not-run',
+          netlist: check?.validation.netlist.status ?? 'not-run',
+          bitConnectivity: snapshot.nets.some(n => Number(n.numBits)>1) ? 'not-verified' : 'scalar',
+        }),
       simplification: projection?.report ?? { simplified: false },
     };
     validateConversion(snapshot, written, report, mappings);
@@ -466,6 +475,7 @@ export function validateConversion(
   snapshot: Snapshot,
   project: CanvasProject,
   report: { placements: Array<{ sourceId: string; targetId: string }>;
+    sourceNetIds?: Record<string,string>;
     endpointMarkers?: Array<{ id: string; kind: string; name?: string }> },
   mappings: ReturnType<typeof resolveMappings>,
 ): void {
@@ -484,19 +494,19 @@ export function validateConversion(
         if (t.netId === n.id)
           for (const pin of t.pins)
             if (pin.instanceId) members.push([pin.instanceId, "P"]);
-      return stable(members.map(stable).sort());
+      const endpoints = members.map(stable).sort();
+      return stable(report.sourceNetIds ? [report.sourceNetIds[n.id], endpoints] : endpoints);
     })
     .sort();
   const doc = project.documents[0]!;
   const actual = doc.nets
-    .map((n) =>
-      stable(
-        n.terminals
+    .map((n) => {
+      const endpoints = n.terminals
           .filter((t) => targetToSource.has(t.instanceId))
           .map((t) => stable([targetToSource.get(t.instanceId), t.pinName]))
-          .sort(),
-      ),
-    )
+          .sort();
+      return stable(report.sourceNetIds ? [n.id, endpoints] : endpoints);
+    })
     .sort();
   if (stable(expected) !== stable(actual))
     throw new BackendError(

@@ -127,6 +127,14 @@ model, are listed in `report.json` without blocking the drawing. Canvas MCP
 local mode changes between releases; a version other than the one this
 release was tested with may report differently.
 
+The default report's `fidelity.checks` records drawing, ERC, retained
+connectivity and netlist outcomes separately. With a local MCP, the converter
+reopens the delivered file and compares each net's terminal membership.
+`fidelity.entries` links capture warnings, omitted pins and shapes, unmapped
+parameters, box fallback and model diagnostics to the available source object.
+For a mapped parameter it records both the captured value and the value in the
+output file. A device multiplier with no mapping remains unresolved.
+
 The converter draws one schematic level and keeps the source's names,
 connectivity and parameters; it does not claim simulation equivalence.
 [docs/配置参考.md](docs/配置参考.md) covers settings,
