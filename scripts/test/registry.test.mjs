@@ -570,27 +570,31 @@ test('keeps the executable bit of scripts in the isolated copy and in the zip', 
 
 // A local stand-in for the parts of GitHub's REST API that the registry uses:
 // listing releases page by page, and creating one as a draft, uploading its
-// assets, then publishing it.
-async function fakeGitHubApi(t, releases) {
+// assets, then publishing it; listing open issues and Canvas's releases. It
+// records each request, and the authorization it came with.
+async function fakeGitHubApi(t, releases, { issues = [], canvasReleases = [] } = {}) {
   const releasesPath = '/repos/cascode-ai/analog-canvas-plugins/releases'
-  const state = { releases: releases.map((release, index) => ({ id: index + 1, draft: false, ...release })), requests: [] }
+  const state = { releases: releases.map((release, index) => ({ id: index + 1, draft: false, ...release })), requests: [], authorizations: [] }
+  const pageOf = (url, items) => {
+    const [page, perPage] = [Number(url.searchParams.get('page')), Number(url.searchParams.get('per_page'))]
+    return items.slice((page - 1) * perPage, page * perPage)
+  }
   const server = createServer(async (request, response) => {
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
     const body = Buffer.concat(chunks)
     const url = new URL(request.url, 'http://localhost')
     state.requests.push(`${request.method} ${url.pathname.replace(/\/\d+(\/|$)/, '/{id}$1')}`)
+    state.authorizations.push(request.headers.authorization)
     const reply = (status, value) => {
       response.writeHead(status, { 'content-type': 'application/json' })
       response.end(value === undefined ? '' : JSON.stringify(value))
     }
     const id = Number(/\/releases\/(\d+)/.exec(url.pathname)?.[1])
     const release = state.releases.find(candidate => candidate.id === id)
-    if (request.method === 'GET' && url.pathname === '/repos/cascode-ai/analog-canvas-plugins/issues') return reply(200, [])
-    if (request.method === 'GET' && url.pathname === releasesPath) {
-      const [page, perPage] = [Number(url.searchParams.get('page')), Number(url.searchParams.get('per_page'))]
-      return reply(200, state.releases.slice((page - 1) * perPage, page * perPage))
-    }
+    if (request.method === 'GET' && url.pathname === '/repos/cascode-ai/analog-canvas-plugins/issues') return reply(200, pageOf(url, issues))
+    if (request.method === 'GET' && url.pathname === '/repos/cascode-ai/analog-canvas/releases') return reply(200, pageOf(url, canvasReleases))
+    if (request.method === 'GET' && url.pathname === releasesPath) return reply(200, pageOf(url, state.releases))
     if (request.method === 'POST' && url.pathname === releasesPath) {
       const input = JSON.parse(body)
       const created = { id: state.releases.length + 1, ...input, assets: [] }
@@ -651,6 +655,60 @@ test('through the REST API, reads every page of releases and publishes a release
     'PATCH /repos/cascode-ai/analog-canvas-plugins/releases/{id}',
   ])
   assert.equal((await readIndex(root)).plugins[1].latest.sha256, await sha256(zipPath))
+})
+
+test('--snapshot saves with a token what the runs that build plugins read, and those runs then ask GitHub nothing', async t => {
+  const zip = { name: 'sample-skill-0.1.0.zip', digest: `sha256:${'d'.repeat(64)}` }
+  const api = await fakeGitHubApi(t, [{ tag_name: 'sample-skill-v0.1.0', target_commitish: 'main', prerelease: false, assets: [zip] }], {
+    issues: [
+      { number: 3, title: 'sample-skill fails the weekly check', body: '<!-- plugin-health: sample-skill -->', created_at: '2026-11-01T00:00:00Z' },
+      { number: 4, title: 'A pull request', body: '', created_at: '2026-11-02T00:00:00Z', pull_request: {} },
+    ],
+    canvasReleases: [{ tag_name: 'mcp-v0.0.1', prerelease: false, draft: false }],
+  })
+  const root = await copyFixture(t, 'valid')
+  const snapshot = join(root, 'github-snapshot.json')
+  const rest = { REGISTRY_GITHUB_FAKE: '', REGISTRY_GITHUB_API: api.url }
+
+  const saved = await registry(root, ['--snapshot', snapshot], { ...rest, GITHUB_TOKEN: 'read-only-token' })
+
+  assert.equal(saved.stderr, '')
+  assert.equal(saved.code, 0)
+  assert.match(saved.stdout, /^Saved 1 release, 1 open issue and 1 Canvas release from GitHub in .*github-snapshot\.json\.$/m)
+  assert.deepEqual(api.state.requests, [
+    'GET /repos/cascode-ai/analog-canvas-plugins/releases',
+    'GET /repos/cascode-ai/analog-canvas-plugins/issues',
+    'GET /repos/cascode-ai/analog-canvas/releases',
+  ])
+  assert.deepEqual(new Set(api.state.authorizations), new Set(['Bearer read-only-token']))
+
+  api.state.requests.length = 0
+  const env = { ...rest, GITHUB_TOKEN: '', REGISTRY_GITHUB_SNAPSHOT: snapshot }
+  const checked = await registry(root, ['--check'], env)
+  const tested = await registry(root, ['--weekly'], env)
+
+  assert.equal(checked.stderr, '')
+  assert.equal(checked.code, 0)
+  assert.equal((await readIndex(root)).plugins[1].latest.sha256, 'd'.repeat(64))
+  assert.equal(tested.stderr, '')
+  assert.match(tested.stdout, /^Tested 1 hosted plugin against Canvas MCP 0\.0\.1: none fails; wrote dist\/weekly\.json\.$/m)
+  assert.deepEqual(api.state.requests, [])
+})
+
+test('a snapshot answers only what it saved, and a missing one stops the run', async t => {
+  const root = await copyFixture(t, 'valid')
+  const snapshot = join(root, 'github-snapshot.json')
+  await writeFile(snapshot, JSON.stringify({ releases: [], issues: [], canvasReleases: [] }))
+  await mkdir(join(root, 'dist'), { recursive: true })
+  await writeFile(join(root, 'dist/weekly.json'), JSON.stringify({ canvas: JSON.parse(await readFile(join(root, 'canvas.lock.json'), 'utf8')), results: [] }))
+
+  const reported = await registry(root, ['--report'], { REGISTRY_GITHUB_FAKE: '', REGISTRY_GITHUB_SNAPSHOT: snapshot })
+  const missing = await registry(root, ['--check'], { REGISTRY_GITHUB_FAKE: '', REGISTRY_GITHUB_SNAPSHOT: join(root, 'none.json') })
+
+  assert.equal(reported.code, 1)
+  assert.match(reported.stderr, /^registry: the GitHub snapshot .*github-snapshot\.json holds releases, issues and Canvas releases; ask GitHub itself for repository\(\)\n$/)
+  assert.equal(missing.code, 1)
+  assert.match(missing.stderr, /^registry: could not read the GitHub snapshot .*none\.json: ENOENT/)
 })
 
 test('lowering a version fails the check', async t => {
