@@ -19,6 +19,19 @@ const SHIPPED_WITH_FILES = [MANIFEST, 'README.md', 'LICENSE']
 const COMMAND_TIMEOUT_MS = 15 * 60 * 1000
 const POSIX = process.platform !== 'win32'
 
+// Builds each folder in turn against the same Canvas; a failing build does
+// not stop the others. Returns [{ folder, problems, archive? }] in the order given.
+export async function buildEach(folders, canvas, log) {
+  const results = []
+  for (const folder of folders) {
+    log(`Building ${folder.dir} in isolation against Canvas MCP ${canvas.version}.`)
+    const result = await buildInIsolation(folder, canvas, log)
+    if (result.problems.length === 0) log(`Built ${folder.dir} in isolation.`)
+    results.push({ folder, ...result })
+  }
+  return results
+}
+
 // Returns { problems } or { problems: [], archive: { name, data, sha256 } }.
 export async function buildInIsolation(folder, canvas, log) {
   const { manifest, manifestPath } = folder

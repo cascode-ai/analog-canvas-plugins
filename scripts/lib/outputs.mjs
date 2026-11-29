@@ -16,9 +16,17 @@ export function withPluginTable(readme, manifests) {
 }
 
 // releases are this repository's GitHub Releases, which give each hosted
-// plugin its latest release: { version, download, sha256 }, or null.
-export function buildIndex(manifests, releases) {
-  return { indexVersion: 1, plugins: manifests.map(manifest => indexEntry(manifest, releases)) }
+// plugin its latest release: { version, download, sha256 }, or null. statuses
+// (Map id → 'needs-maintainer') add "status" to those plugins; an entry
+// without it is "active".
+export function buildIndex(manifests, releases, statuses = new Map()) {
+  return {
+    indexVersion: 1,
+    plugins: manifests.map(manifest => {
+      const entry = indexEntry(manifest, releases)
+      return statuses.has(manifest.id) ? { ...entry, status: statuses.get(manifest.id) } : entry
+    }),
+  }
 }
 
 function pluginTable(manifests) {

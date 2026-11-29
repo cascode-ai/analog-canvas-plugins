@@ -10,14 +10,24 @@
 //                      versions only increase, and plan releases in dist/
 //   node scripts/registry.mjs --release  create the planned Releases and rebuild
 //                                        the index from GitHub (CI, after a merge)
-import { mkdir, writeFile } from 'node:fs/promises'
+//   node scripts/registry.mjs --weekly   build and test every hosted plugin against
+//                                        the newest Canvas MCP release into
+//                                        dist/weekly.json (weekly CI, no token)
+//   node scripts/registry.mjs --report   from dist/weekly.json: health issues, the
+//                                        upgrade pull request and the index with
+//                                        each plugin's status (weekly CI, after --weekly)
+import { appendFile, mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { INDEX_PATH, README, runRegistry, runRelease } from './lib/registry.mjs'
 import { DIST, writeDist } from './lib/release.mjs'
+import { runReport, runWeekly, WEEKLY, writeWeekly } from './lib/weekly.mjs'
 
-const USAGE = 'Usage: node scripts/registry.mjs [--check] [--base <commit>] [--root <dir>]\n       node scripts/registry.mjs --release [--root <dir>]'
+const USAGE =
+  'Usage: node scripts/registry.mjs [--check] [--base <commit>] [--root <dir>]\n' +
+  '       node scripts/registry.mjs --release [--root <dir>]\n' +
+  '       node scripts/registry.mjs --weekly | --report [--root <dir>]'
 let options
 try {
   ;({ values: options } = parseArgs({
@@ -25,9 +35,12 @@ try {
       check: { type: 'boolean', default: false },
       base: { type: 'string' },
       release: { type: 'boolean', default: false },
+      weekly: { type: 'boolean', default: false },
+      report: { type: 'boolean', default: false },
       root: { type: 'string' },
     },
   }))
+  if ([options.release, options.weekly, options.report].filter(Boolean).length > 1) throw new Error('--release, --weekly and --report are separate runs')
 } catch (error) {
   console.error(`${error.message}\n${USAGE}`)
   process.exit(2)
@@ -36,7 +49,10 @@ const root = resolve(options.root ?? fileURLToPath(new URL('..', import.meta.url
 
 let result
 try {
-  result = options.release ? await runRelease(root) : await runRegistry(root, { check: options.check, base: options.base })
+  if (options.release) result = await runRelease(root)
+  else if (options.weekly) result = await runWeekly(root)
+  else if (options.report) result = await runReport(root)
+  else result = await runRegistry(root, { check: options.check, base: options.base })
 } catch (error) {
   // A base commit that is not there, GitHub unreachable, a release refused: not a problem in a plugin folder.
   console.error(`registry: ${error.message}`)
@@ -55,11 +71,22 @@ if (result.problems.length > 0) {
   const count = result.problems.length
   console.error(`${count} ${count === 1 ? 'problem' : 'problems'}; nothing was written.`)
   process.exitCode = 1
+} else if (options.weekly) {
+  await writeWeekly(root, result.weekly)
+  const failing = result.weekly.results.filter(({ passed }) => !passed).map(({ id }) => id)
+  const tested = result.weekly.results.length
+  const outcome = failing.length > 0 ? `${failing.join(', ')} ${failing.length === 1 ? 'fails' : 'fail'}` : 'none fails'
+  console.log(`Tested ${tested} hosted ${tested === 1 ? 'plugin' : 'plugins'} against Canvas MCP ${result.weekly.canvas.version}: ${outcome}; wrote ${WEEKLY}.`)
 } else {
   await mkdir(dirname(join(root, INDEX_PATH)), { recursive: true })
   await writeFile(join(root, INDEX_PATH), `${JSON.stringify(result.index, null, 2)}\n`)
   if (options.release) {
     console.log(`Wrote ${INDEX_PATH} from this repository's releases.`)
+  } else if (options.report) {
+    console.log(result.report)
+    if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, result.report)
+    if (result.staleCopy && process.env.GITHUB_ACTIONS === 'true') console.log("::warning title=Canvas's index copy::is older than the current index")
+    console.log(`Wrote ${INDEX_PATH} with each plugin's status.`)
   } else {
     if (result.readme !== undefined) await writeFile(join(root, README), result.readme)
     await writeDist(root, result.archives, result.plan)

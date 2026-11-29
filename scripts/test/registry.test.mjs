@@ -2,44 +2,17 @@
 // messages, and what it writes into a fixture copy (README, _site/index.json,
 // dist/). GitHub is a JSON file the command reads and writes in place of the API.
 import assert from 'node:assert/strict'
-import { execFile, execFileSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { chmod, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { addHostedPlugin, commit, copyFixture, githubFake, readIndex, registry } from './support.mjs'
 
-const command = fileURLToPath(new URL('../registry.mjs', import.meta.url))
-const fixtures = fileURLToPath(new URL('./fixtures/', import.meta.url))
-
-async function copyFixture(t, name) {
-  const root = await mkdtemp(join(tmpdir(), `registry-${name}-`))
-  t.after(() => rm(root, { recursive: true, force: true }))
-  await cp(join(fixtures, name), root, { recursive: true })
-  return root
-}
-
-// The fake GitHub lives next to the fixture: { releases: [{ tag, prerelease, assets: [{ name, sha256 }] }] }.
-const githubFake = root => join(root, 'github-fake.json')
-
-async function registry(root, args = [], env = {}) {
-  if (!existsSync(githubFake(root))) await writeFile(githubFake(root), '{ "releases": [] }\n')
-  return new Promise(resolve => {
-    execFile(
-      process.execPath,
-      [command, '--root', root, ...args],
-      { env: { ...process.env, GITHUB_ACTIONS: '', REGISTRY_GITHUB_FAKE: githubFake(root), ...env } },
-      (error, stdout, stderr) =>
-        resolve({ code: error ? error.code : 0, stdout: unixLines(stdout), stderr: unixLines(stderr) }),
-    )
-  })
-}
-
-const unixLines = text => text.replaceAll('\r\n', '\n')
-const readIndex = async root => JSON.parse(await readFile(join(root, '_site/index.json'), 'utf8'))
 const sha256 = async path => createHash('sha256').update(await readFile(path)).digest('hex')
 // Read with Python's zipfile, an implementation independent of the one under test.
 const zipNames = path =>
@@ -394,32 +367,6 @@ test('a lock digest that is not the release digest fails before any plugin is bu
   assert.doesNotMatch(result.stdout, /Building/)
 })
 
-// Adds a hosted plugin with the given files ({ path: text }), by default as plugins/<id>/.
-async function addHostedPlugin(root, id, files, build, dir = join(root, 'plugins', id)) {
-  const manifest = {
-    id,
-    name: `Fixture ${id}`,
-    description: 'A hosted fixture plugin.',
-    kind: 'tool',
-    runsIn: 'Linux command line',
-    worksWith: {},
-    maintainers: ['octocat'],
-    version: '0.1.0',
-    build: { runtime: 'node', files: Object.keys(files), ...build },
-  }
-  const all = {
-    'canvas-plugin.json': `${JSON.stringify(manifest, null, 2)}\n`,
-    'README.md': `# ${id}\n\n## Install\n\nUnzip it.\n\n## Use with Canvas\n\nRun it.\n`,
-    LICENSE: 'MIT License\n',
-    ...files,
-  }
-  for (const [path, text] of Object.entries(all)) {
-    await mkdir(dirname(join(dir, path)), { recursive: true })
-    await writeFile(join(dir, path), text)
-  }
-  return dir
-}
-
 const runsInCheckout = (dir, script) => execFileSync(process.execPath, [script], { cwd: dir, encoding: 'utf8' })
 
 test('a plugin that reads a file outside its own folder fails its isolated build', async t => {
@@ -490,20 +437,6 @@ test('packages what the build command made, and names a files entry that matches
       '1 problem; nothing was written.\n',
   )
 })
-
-// Commits the fixture's whole tree and returns the commit.
-function commit(root, message) {
-  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
-  if (!existsSync(join(root, '.git'))) {
-    git('init', '-q')
-    git('config', 'user.email', 'fixture@example.com')
-    git('config', 'user.name', 'Fixture')
-    git('config', 'core.autocrlf', 'false')
-  }
-  git('add', '-A')
-  git('commit', '-q', '-m', message)
-  return git('rev-parse', 'HEAD')
-}
 
 async function setVersion(root, id, version) {
   const path = join(root, 'plugins', id, 'canvas-plugin.json')
@@ -653,6 +586,7 @@ async function fakeGitHubApi(t, releases) {
     }
     const id = Number(/\/releases\/(\d+)/.exec(url.pathname)?.[1])
     const release = state.releases.find(candidate => candidate.id === id)
+    if (request.method === 'GET' && url.pathname === '/repos/cascode-ai/analog-canvas-plugins/issues') return reply(200, [])
     if (request.method === 'GET' && url.pathname === releasesPath) {
       const [page, perPage] = [Number(url.searchParams.get('page')), Number(url.searchParams.get('per_page'))]
       return reply(200, state.releases.slice((page - 1) * perPage, page * perPage))
