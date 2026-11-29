@@ -4,6 +4,19 @@
 
 Run `native-evidence SNAPSHOT --out NEW_DIRECTORY` to produce `members.json`, or call `readNativeConnectivity(snapshot)` in the SDK. Both compare widths, ordered net names, and the complete multiset of forward and reverse terminal memberships. The output gives source instance groups, scalar member names, each pin's signal and each port's signal and direction. A broadcast supply can legitimately appear several times. Arrays with multi-bit master pins need evidence disambiguating the two member dimensions. Older snapshots work with the existing scalar import commands and require a fresh OA export for native member evidence.
 
+For a complete OA snapshot, run the automatic importer with the released local Canvas MCP:
+
+```sh
+node dist/packages/cli/src/main.js native-convert snapshot.json --out converted \
+  --mappings mappings.json --canvas-mcp /tools/canvas/analog-canvas-mcp-server.tgz
+```
+
+The SDK entry point is `convertNativeSnapshot(snapshot, mappings, {runtime, canvas, scale})`. The CLI combines built-in and personal mappings by the same rules as `convert`. It reuses scalar symbol selection, placement and parameters. It creates one editable instance per OA member, a collapsed native array per group, formal Cell Pins and native wires directly from the source lines/paths. The source port marker's insertion point is authoritative when present. A broadcast uses a scalar conductor. Distinct mixed or sliced lanes keep their OA ordering. The released MCP reopens the Project and checks every represented device endpoint, port member, direction, scalar net name and array order before the CLI writes the output directory.
+
+`report.json` records source member IDs, symbol representation, parameter provenance, expected and resulting pin/wire/port coordinates, visible wire labels, drawing notes, and source drawing objects without a native mapping. Short free ends can move to meet the mapped symbol and remain visible. An orthogonal run keeps its alignment where its fixed contacts agree. Connected source labels follow the segment, and a free wire stub without a source label gets a bound signal name. Text notes preserve their wording and insertion point. Font, rotation and collision-free placement need separate review. Symbol models and simulation readiness are outside the connectivity check.
+
+Use integer, contiguous, nonnegative array indices, scalar master pins and a single location per top port. Each imported signal needs at least one retained device pin. A formal port spelling must agree with its internal scalar signal names. The importer identifies unsupported alias ports, partially repeated lanes, omitted pin mappings and fixed geometry that collapses at the chosen scale. `--scale NUMBER` controls the placement scale. Capture all source labels with the current exporter for wire attachments.
+
 `native-connectivity` takes a schema 87 Canvas Project with placed devices and existing scalar nets. Its plan describes the array member order, signal names and wire geometry in the top Cell. The ordinary `convert` command still requires arrays to be expanded separately.
 
 ```sh

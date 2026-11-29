@@ -43,6 +43,12 @@ export const NativeConnectivityPlanSchema = z.strictObject({
       }),
       z.strictObject({ kind: z.literal("junction"), id, at, nets }),
       z.strictObject({
+        kind: z.literal("scalar-pin"),
+        id,
+        instanceId: id,
+        pin: id,
+      }),
+      z.strictObject({
         kind: z.literal("array-pin"),
         id,
         arrayId: id,
@@ -60,12 +66,12 @@ export const NativeConnectivityPlanSchema = z.strictObject({
     }),
   ),
 });
-type Plan = z.infer<typeof NativeConnectivityPlanSchema>;
+export type NativePlan = z.infer<typeof NativeConnectivityPlanSchema>;
 type Endpoint = ({ terminal: [string, string] } | { junction: string }) & {
   memberId?: string;
 };
 type Terminal = { instanceId: string; pinName: string; memberId?: string };
-type ReadNet = { id: string; name: string; terminals: Terminal[] };
+export type ReadNet = { id: string; name: string; terminals: Terminal[] };
 type NativePoint = {
   endpoint: Endpoint;
   members: Map<string, string | undefined>;
@@ -87,6 +93,7 @@ const documentSchema = z.looseObject({
   instanceGroups: z
     .array(z.looseObject({ id, memberIds: z.array(id) }))
     .optional(),
+  annotations: z.array(z.unknown()).default([]),
   junctions: z.array(z.looseObject({ id })),
   routes: z.array(z.looseObject({ id })),
   annotations: z.array(z.looseObject({id, order:z.number().optional()})).optional(),
@@ -97,7 +104,21 @@ const projectSchema = z.looseObject({
   topDocumentId: id,
   documents: z.array(documentSchema),
 });
-type Document = z.infer<typeof documentSchema>;
+export type NativeCell = z.infer<typeof documentSchema>;
+export function nextLabelOrder(doc: {
+  annotations?: unknown;
+  instances: Array<Record<string, unknown>>;
+}) {
+  const labels = [
+    ...(Array.isArray(doc.annotations) ? doc.annotations : []),
+    ...doc.instances.flatMap((p) => (Array.isArray(p.labels) ? p.labels : [])),
+  ];
+  return labels.reduce(
+    (next: number, label) =>
+      Math.max(next, Number.isInteger(label.order) ? label.order + 1 : 0),
+    0,
+  );
+}
 function invalid(message: string): never {
   throw new BackendError("INVALID_NATIVE_CONNECTIVITY", message);
 }
@@ -106,8 +127,8 @@ function distinct<T>(values: T[], description: string) {
     invalid("Duplicate " + description);
 }
 function assemble(
-  doc: Document,
-  plan: Plan,
+  doc: NativeCell,
+  plan: NativePlan,
   before: ReadNet[],
   pinLocations: Map<string, [number, number]>,
 ) {
@@ -115,7 +136,7 @@ function assemble(
   const grouped = new Set(doc.instanceGroups?.flatMap((g) => g.memberIds));
   const groupMembers = new Map<string, string[]>();
   const existingLabels = [...doc.instances.flatMap(i => i.labels ?? []), ...(doc.annotations ?? [])];
-  let labelOrder = existingLabels.reduce((order,label) => Math.max(order, label.order ?? -1), -1) + 1;
+  let labelOrder = nextLabelOrder(doc);
   const allocated = new Set(
     [
       ...doc.instances,
@@ -206,6 +227,16 @@ function assemble(
     reserve(p.id);
     let netIds: string[], endpoint: Endpoint;
     let anchored: { instanceId: string; pinName: string } | undefined;
+    if (p.kind === "scalar-pin") {
+      const net =
+        owner.get(stable([p.instanceId, p.pin, null])) ??
+        invalid("Missing scalar endpoint: " + p.instanceId + "." + p.pin);
+      points.set(p.id, {
+        endpoint: { terminal: [p.instanceId, p.pin] },
+        members: new Map([[net, undefined]]),
+      });
+      continue;
+    }
     if (p.kind === "array-pin") {
       const ids =
         groupMembers.get(p.arrayId) ?? invalid("Unknown array: " + p.arrayId);
@@ -348,7 +379,18 @@ function assemble(
         : {}),
     });
   }
-  return added;
+  const pointCoordinates = new Map<string, [number, number]>();
+  for (const p of plan.points) {
+    const instance =
+      p.kind === "scalar-pin"
+        ? p.instanceId
+        : p.kind === "array-pin"
+          ? groupMembers.get(p.arrayId)![0]
+          : undefined;
+    const xy = "at" in p ? p.at : pinLocations.get(stable([instance, p.pin]));
+    if (xy) pointCoordinates.set(p.id, xy);
+  }
+  return { added, pointCoordinates };
 }
 
 /** Add native array and bus geometry to verified scalar connectivity in a portable Project. */
@@ -356,6 +398,15 @@ export async function convertNativeConnectivity(
   input: unknown,
   settings: unknown,
   canvas: CanvasMcp,
+  expectedScalarNets?: ReadNet[],
+  geometry?: {
+    inspectInstanceIds: string[];
+    decorate: (
+      doc: NativeCell,
+      points: Map<string, [number, number]>,
+      pins: Map<string, [number, number]>,
+    ) => void;
+  },
 ) {
   const project = projectSchema.parse(input);
   const parsed = NativeConnectivityPlanSchema.safeParse(settings);
@@ -406,9 +457,34 @@ export async function convertNativeConnectivity(
   try {
     await writeFile(file, JSON.stringify(project));
     const before = await inspect();
+    if (expectedScalarNets) {
+      const signature = (rows: ReadNet[]) =>
+        rows
+          .map((n) =>
+            stable([
+              n.id,
+              n.name,
+              n.terminals
+                .map((t) =>
+                  stable([t.instanceId, t.pinName, t.memberId ?? null]),
+                )
+                .sort(),
+            ]),
+          )
+          .sort();
+      if (stable(signature(before)) !== stable(signature(expectedScalarNets)))
+        invalid(
+          "Canvas scalar Net names or terminal memberships differ from the supplied source",
+        );
+    }
     const pinLocations = new Map<string, [number, number]>();
-    if (plan.arrays.length) {
-      const leaders = plan.arrays.map((g) => g.members[0]!.instanceId);
+    const leaders = [
+      ...new Set([
+        ...plan.arrays.map((g) => g.members[0]!.instanceId),
+        ...(geometry?.inspectInstanceIds ?? []),
+      ]),
+    ];
+    if (leaders.length) {
       const results = await runLocal(
         canvas,
         work,
@@ -427,7 +503,13 @@ export async function convertNativeConnectivity(
         }
       }
     }
-    const added = assemble(doc, plan, before, pinLocations);
+    const { added, pointCoordinates } = assemble(
+      doc,
+      plan,
+      before,
+      pinLocations,
+    );
+    geometry?.decorate(doc, pointCoordinates, pinLocations);
     await writeFile(file, JSON.stringify(project));
     const [exported] = await runLocal(canvas, work, [
       { tool: "export_file", args: { artifact: "project", outputPath: out } },

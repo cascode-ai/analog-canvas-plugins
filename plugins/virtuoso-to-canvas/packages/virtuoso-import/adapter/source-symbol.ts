@@ -181,7 +181,9 @@ export function sourceArtwork(
       const deltaY = inst.position[1] + magnification * (c * local[0] + d * local[1]) - wy;
       if (Math.hypot(deltaX, deltaY) > 1e-6) return fallback('pin-transform-mismatch');
     }
-    const at = xy(local);
+    // Canvas authoring requires a two-unit connection grid, including source art at fractional scales.
+    const sourceAt = xy(local);
+    const at = {x: 2 * Math.round(sourceAt.x / 2), y: 2 * Math.round(sourceAt.y / 2)};
     positions.push(at);
     pins.push({ ...pin, at });
   }

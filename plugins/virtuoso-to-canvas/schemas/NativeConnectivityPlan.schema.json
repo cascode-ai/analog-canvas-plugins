@@ -161,6 +161,34 @@
             "properties": {
               "kind": {
                 "type": "string",
+                "const": "scalar-pin"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "instanceId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "pin": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "id",
+              "instanceId",
+              "pin"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
                 "const": "array-pin"
               },
               "id": {

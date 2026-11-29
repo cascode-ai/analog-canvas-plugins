@@ -36,6 +36,7 @@ import {
   catalogMarkdown,
   convertDesign,
   convertNativeConnectivity,
+  convertNativeSnapshot,
   defaultPresentation,
 } from "../../virtuoso-import/adapter/index.js";
 import { checkWithCanvas } from "../../virtuoso-import/adapter/canvas-check.js";
@@ -230,6 +231,7 @@ const help = `Offline Virtuoso to Analog Canvas converter (no Bridge or LLM)
   check PROJECT.icproj.json --out NEW_DIRECTORY [--report REPORT.json] [--canvas-mcp PATH]
   native-connectivity PROJECT.icproj.json --settings PLAN.json --out NEW_DIRECTORY [--canvas-mcp PATH]
   native-evidence SNAPSHOT --out NEW_DIRECTORY
+  native-convert SNAPSHOT --out NEW_DIRECTORY [--mappings FILE] [--scale NUMBER] [--canvas-mcp PATH]
   config [FILE]
 Default personal files: INSTALLATION/personal/config.json and personal/mappings.json.
 Canvas check: convert and check open the result with a Canvas MCP in local mode (--canvas-mcp, else CANVAS_MCP;
@@ -280,6 +282,7 @@ const allowed: Record<string, string[]> = {
   check: ["out", "report", "canvas-mcp"],
   "native-connectivity": ["settings", "out", "canvas-mcp"],
   "native-evidence": ["out"],
+  "native-convert": ["out","mappings","scale","canvas-mcp"],
   catalog: [],
   defaults: [],
   config: [],
@@ -407,6 +410,17 @@ async function main() {
       typeof flags.mappings === "string"
         ? flags.mappings
         : path.join(runtime.root, "personal/mappings.json");
+    if (command === "native-convert") {
+      if (!canvas) throw new BackendError("CANVAS_MCP_REQUIRED", "native-convert needs a local Canvas MCP");
+      const out=required("out"), table=prepareMappings(data,await json(path.join(runtime.root,"rules/builtin/mappings.json")),
+        catalog,await readPersonal(mappingPath,typeof flags.mappings!=="string")).settings;
+      const result=await convertNativeSnapshot(data,table,{...options,runtime,canvas,scale:typeof flags.scale==="string"?Number(flags.scale):undefined});
+      await bundle(out,{"project.icproj.json":encode(result.project),"report.json":encode(result.report)});
+      const {verifiedNets,verifiedDeviceEndpoints,verifiedPortMembers,arrays,wires,sourceDrawingShapesOmitted}=result.report;
+      process.stdout.write(encode({ok:true,status:sourceDrawingShapesOmitted.length?"success_with_warnings":"success",output:path.resolve(out),
+        result:{verifiedNets,verifiedDeviceEndpoints,verifiedPortMembers,arrays,wires,omittedSourceShapes:sourceDrawingShapesOmitted.length}}));
+      return;
+    }
     if (command === "save-mappings") {
       const edits = await json(required("settings"));
       const dryRun = flags["dry-run"] === true;
