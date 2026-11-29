@@ -224,7 +224,7 @@ async function publishIntoDirectory(destination: string, projectFile: string, fi
 const help = `Offline Virtuoso to Analog Canvas converter (no Bridge or LLM)
   prepare SNAPSHOT --out NEW_DIRECTORY [--mappings FILE]
   save-mappings SNAPSHOT --settings FILE [--mappings FILE] [--dry-run] [--replace]
-  convert SNAPSHOT --out DIRECTORY [--project-file NAME.icproj.json] [--flat] [--replace] [--config FILE] [--mappings FILE] [--scale NUMBER] [--bus-mode reject|bundled] [--disabled-instances keep|omit] [--isolated-ports keep|omit] [--unmapped-devices generic-box|error] [--canvas-mcp PATH]
+  convert SNAPSHOT --out DIRECTORY [--project-file NAME.icproj.json] [--flat] [--replace] [--config FILE] [--mappings FILE] [--scale NUMBER|auto] [--bus-mode reject|bundled] [--disabled-instances keep|omit] [--isolated-ports keep|omit] [--unmapped-devices generic-box|error] [--canvas-mcp PATH]
   check PROJECT.icproj.json --out NEW_DIRECTORY [--report REPORT.json] [--canvas-mcp PATH]
   config [FILE]
 Default personal files: INSTALLATION/personal/config.json and personal/mappings.json.
@@ -507,8 +507,8 @@ async function main() {
         const {version: _version,...presentationSettings}=parsed.data;
         userConfig=resolveUserConfig({version:1,conversion:userConfig.conversion,presentation:presentationSettings});
       }
-      const scale=typeof flags.scale==='string'?Number(flags.scale):userConfig.conversion.scale;
-      if(!Number.isFinite(scale)||scale<=0)throw new BackendError('INVALID_SCALE','Scale must be a finite positive number');
+      const scale = flags.scale === "auto" ? "auto" : typeof flags.scale === "string" ? Number(flags.scale) : userConfig.conversion.scale;
+      if(scale !== "auto" && (!Number.isFinite(scale)||scale<=0))throw new BackendError('INVALID_SCALE','Scale must be a finite positive number');
       const busMode=typeof flags['bus-mode']==='string'?flags['bus-mode']:userConfig.conversion.busMode;
       const disabledInstances=typeof flags['disabled-instances']==='string'?flags['disabled-instances']:userConfig.conversion.disabledInstances;
       const isolatedPorts=typeof flags['isolated-ports']==='string'?flags['isolated-ports']:userConfig.conversion.isolatedPorts;

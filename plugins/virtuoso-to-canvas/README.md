@@ -108,6 +108,12 @@ result and writes it at Canvas's current version.
 
 3. Import `design/project.icproj.json` in the Canvas editor.
 
+Use `--scale auto` (or enter `auto` in the Virtuoso Scale field) to fit a
+single drawing scale to the mapped symbols. The converter compares pin
+spans in the snapshot with the native symbol pins and records each estimate
+and their median in `report.json` under `scaleFit`. A numeric scale sets
+Canvas units per Virtuoso schematic unit directly.
+
 **Checking with Canvas.** With `--canvas-mcp` (or `CANVAS_MCP`), `convert`
 opens the result in the Canvas MCP's local mode, places device labels as the
 editor does, runs `verify`, `inspect` and `render`, and writes the Project at

@@ -1,7 +1,9 @@
 import { BackendError, z } from "./contracts.js";
 
+export const ScaleSchema = z.union([z.number().finite().positive(), z.literal("auto")]);
+
 const ConversionOverridesSchema = z.strictObject({
-  scale: z.number().finite().positive().optional(),
+  scale: ScaleSchema.optional(),
   busMode: z.enum(["reject", "bundled"]).optional(),
   disabledInstances: z.enum(["keep", "omit"]).optional(),
   isolatedPorts: z.enum(["keep", "omit"]).optional(),
@@ -28,7 +30,7 @@ export const UserConfigSchema = z.strictObject({
 export const ResolvedUserConfigSchema = z.strictObject({
   version: z.literal(1),
   conversion: z.strictObject({
-    scale: z.number().finite().positive(),
+    scale: ScaleSchema,
     busMode: z.enum(["reject", "bundled"]),
     disabledInstances: z.enum(["keep", "omit"]),
     isolatedPorts: z.enum(["keep", "omit"]),

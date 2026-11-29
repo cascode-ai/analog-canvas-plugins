@@ -3,6 +3,7 @@ import path from "node:path";
 import os from "node:os";
 import { spawn } from "node:child_process";
 import {createGenericBoxes} from './generic-box.js';
+import {estimateSourceScale} from "./source-scale.js";
 import {assessFidelity} from './fidelity.js';
 import {describeShapes} from './source-symbol.js';
 import {checkWithCanvas, type CanvasCheck} from './canvas-check.js';
@@ -217,7 +218,7 @@ export async function convertDesign(
     presentation?: unknown;
     allowLabelOverlap?: boolean;
     allowSymbolOverlap?: boolean;
-    scale?: number;
+    scale?: number | "auto";
     busMode?: 'reject' | 'bundled';
     disabledInstances?: 'keep' | 'omit';
     isolatedPorts?: 'keep' | 'omit';
@@ -226,7 +227,7 @@ export async function convertDesign(
     canvas?: CanvasMcp;
   },
 ): Promise<ConversionResult> {
-  const scale = options.scale ?? 160;
+  const requestedScale = options.scale ?? 160;
   const busMode=options.busMode ?? 'reject';
   const disabledInstances=options.disabledInstances ?? 'keep';
   const isolatedPorts=options.isolatedPorts ?? 'omit';
@@ -234,7 +235,7 @@ export async function convertDesign(
   if (!['reject','bundled'].includes(busMode) || !['keep','omit'].includes(disabledInstances) ||
       !['keep','omit'].includes(isolatedPorts) || !['generic-box','error'].includes(unmappedDevices))
     throw new BackendError('INVALID_OPTION','Invalid conversion policy option');
-  if (!Number.isFinite(scale) || scale <= 0)
+  if (requestedScale !== "auto" && (!Number.isFinite(requestedScale) || requestedScale <= 0))
     throw new BackendError('INVALID_SCALE', 'Scale must be a finite positive number');
   const source = validateSnapshot(input),
     inventory = scanDesign(source, options),
@@ -251,6 +252,8 @@ export async function convertDesign(
     throw new BackendError('LEGACY_OPTION_UNSUPPORTED','disabledInstances=omit requires the current mappings.json format');
   const mappings =
     projection?.mappings ?? resolveMappings(inventory, packageInput, catalog);
+  const scaleFit = requestedScale === "auto" ? estimateSourceScale(snapshot, mappings, table.symbols) : undefined;
+  const scale = requestedScale === "auto" ? scaleFit!.scale : requestedScale;
   const boxes=createGenericBoxes(snapshot,mappings,scale,projection?.unmappedInstances);
   for (const net of snapshot.nets)
     if (busMode==='reject' && typeof net.numBits === "number" && net.numBits > 1)
@@ -438,6 +441,7 @@ export async function convertDesign(
         : "success";
     const report = {
       ...rawReport,
+      ...(scaleFit ? {scaleFit} : {}),
       warnings,
       resultStatus: status,
       warningSummary,
