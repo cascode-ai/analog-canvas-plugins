@@ -1,0 +1,29 @@
+{
+  "id": "canvas-to-virtuoso",
+  "name": "Canvas to Virtuoso",
+  "description": "Imports Canvas Cells into a Virtuoso schematic library using an explicit target PDK map.",
+  "kind": "tool",
+  "runsIn": "Linux command line with Python 3.9–3.13 and a configured Virtuoso Bridge session",
+  "worksWith": {
+    "eda-source": "1"
+  },
+  "maintainers": [
+    "chenzc24",
+    "Arcadia-1"
+  ],
+  "version": "0.1.0-rc.1",
+  "build": {
+    "runtime": "python",
+    "build": "python build.py",
+    "test": "python test.py",
+    "files": [
+      "common.py",
+      "prepare.py",
+      "virtuoso.py",
+      "workflow.py",
+      "import_one.py",
+      "import_batch.py",
+      "wheelhouse"
+    ]
+  }
+}
