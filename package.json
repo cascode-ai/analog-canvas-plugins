@@ -1,0 +1,15 @@
+{
+  "name": "analog-canvas-plugins",
+  "private": true,
+  "description": "Checks every plugin folder, regenerates the README plugin table and builds index.json.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/registry.mjs",
+    "check": "node scripts/registry.mjs --check",
+    "test": "node --test \"scripts/**/*.test.mjs\""
+  }
+}

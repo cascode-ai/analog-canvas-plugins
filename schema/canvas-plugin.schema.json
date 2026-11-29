@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Analog Canvas plugin manifest",
+  "description": "plugins/<id>/canvas-plugin.json. CONTRIBUTING.md explains each field; titles here word the check's messages.",
+  "type": "object",
+  "if": { "required": ["source"] },
+  "then": { "$ref": "#/$defs/registered" },
+  "else": { "$ref": "#/$defs/hosted" },
+  "$defs": {
+    "registered": {
+      "title": "a registered plugin manifest",
+      "type": "object",
+      "required": ["id", "name", "description", "kind", "runsIn", "worksWith", "maintainers", "source", "install"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "$ref": "#/$defs/name" },
+        "description": { "$ref": "#/$defs/description" },
+        "kind": { "$ref": "#/$defs/kind" },
+        "runsIn": { "$ref": "#/$defs/runsIn" },
+        "worksWith": { "$ref": "#/$defs/worksWith" },
+        "maintainers": { "$ref": "#/$defs/maintainers" },
+        "source": {
+          "title": "a GitHub repository URL such as https://github.com/owner/repo",
+          "type": "string",
+          "pattern": "^https://github\\.com/[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$"
+        },
+        "install": { "$ref": "#/$defs/line" }
+      }
+    },
+    "hosted": {
+      "title": "a hosted plugin manifest",
+      "type": "object",
+      "required": ["id", "name", "description", "kind", "runsIn", "worksWith", "maintainers", "version", "build"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "$ref": "#/$defs/name" },
+        "description": { "$ref": "#/$defs/description" },
+        "kind": { "$ref": "#/$defs/kind" },
+        "runsIn": { "$ref": "#/$defs/runsIn" },
+        "worksWith": { "$ref": "#/$defs/worksWith" },
+        "maintainers": { "$ref": "#/$defs/maintainers", "minItems": 1 },
+        "version": {
+          "title": "a semantic version such as 1.2.0 or 0.1.0-rc.1",
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
+        },
+        "build": {
+          "title": "build",
+          "type": "object",
+          "required": ["runtime", "test", "files"],
+          "additionalProperties": false,
+          "properties": {
+            "runtime": { "enum": ["python", "node"] },
+            "build": { "$ref": "#/$defs/line" },
+            "test": { "$ref": "#/$defs/line" },
+            "files": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "title": "a relative path inside the plugin folder",
+                "type": "string",
+                "pattern": "^(?![/\\\\])(?!(.*/)?\\.\\.(/|$))[^\\\\:*?\"<>|]+$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "id": {
+      "title": "lowercase letters and digits, in words joined by single hyphens",
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "line": {
+      "title": "one line of text without surrounding spaces",
+      "type": "string",
+      "maxLength": 300,
+      "pattern": "^\\S(.*\\S)?$"
+    },
+    "name": { "$ref": "#/$defs/line", "maxLength": 60 },
+    "description": { "$ref": "#/$defs/line", "maxLength": 200 },
+    "kind": { "enum": ["eda", "agent", "tool"] },
+    "runsIn": { "$ref": "#/$defs/line", "maxLength": 100 },
+    "worksWith": {
+      "type": "object",
+      "propertyNames": { "title": "a Canvas interface key", "enum": ["project-file", "rnl", "agent-api", "eda-source"] },
+      "additionalProperties": {
+        "title": "a version such as 0.4 or 3.0",
+        "type": "string",
+        "pattern": "^[0-9]+(\\.[0-9]+){0,2}$"
+      }
+    },
+    "maintainers": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "title": "a GitHub login",
+        "type": "string",
+        "pattern": "^[A-Za-z0-9](-?[A-Za-z0-9]){0,38}$"
+      }
+    }
+  }
+}

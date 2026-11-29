@@ -1,0 +1,11 @@
+{
+  "id": "schematic-tools",
+  "name": "Fixture schematic-tools",
+  "description": "A registered fixture entry.",
+  "kind": "tool",
+  "runsIn": "Linux command line",
+  "worksWith": {},
+  "maintainers": [],
+  "source": "https://github.com/example/schematic-tools",
+  "install": "https://github.com/example/schematic-tools/releases/latest"
+}

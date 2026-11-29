@@ -1,0 +1,47 @@
+name: Request a plugin
+description: Describe a plugin you need, so that anyone can build it.
+title: "Plugin request: "
+labels: ["help wanted"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        First check that it is a plugin: [CONTRIBUTING.md](https://github.com/cascode-ai/analog-canvas-plugins/blob/main/CONTRIBUTING.md) asks three questions.
+  - type: textarea
+    id: task
+    attributes:
+      label: What should it do?
+      description: The task, with its inputs and outputs.
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Where would it run?
+      options:
+        - Inside another EDA tool (eda)
+        - In an Agent host, as a Skill or MCP server (agent)
+        - On my machine, as a command-line tool or script (tool)
+    validations:
+      required: true
+  - type: input
+    id: runs-in
+    attributes:
+      label: Which tool and version?
+      placeholder: Cadence Virtuoso IC6.1.8
+  - type: dropdown
+    id: works-with
+    attributes:
+      label: Which Canvas interfaces would it use?
+      multiple: true
+      options:
+        - Project file
+        - RNL
+        - SPICE or Spectre netlists
+        - Agent API and Canvas MCP
+        - Not sure
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else?
+      description: Sample files, existing tools, or links.

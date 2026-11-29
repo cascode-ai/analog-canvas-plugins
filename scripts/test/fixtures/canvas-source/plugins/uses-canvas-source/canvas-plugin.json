@@ -1,0 +1,11 @@
+{
+  "id": "uses-canvas-source",
+  "name": "Uses Canvas Source",
+  "description": "A hosted plugin that reaches for Canvas source.",
+  "kind": "tool",
+  "runsIn": "Linux command line",
+  "worksWith": { "project-file": "3" },
+  "maintainers": ["octocat"],
+  "version": "0.1.0",
+  "build": { "runtime": "node", "test": "node --test", "files": ["src/"] }
+}

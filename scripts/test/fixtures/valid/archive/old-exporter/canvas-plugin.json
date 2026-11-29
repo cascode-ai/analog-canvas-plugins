@@ -1,0 +1,11 @@
+{
+  "id": "old-exporter",
+  "name": "Old Exporter",
+  "description": "An archived entry: checked, never listed.",
+  "kind": "eda",
+  "runsIn": "Cadence Virtuoso IC6.1.8",
+  "worksWith": {},
+  "maintainers": [],
+  "source": "https://github.com/example/old-exporter",
+  "install": "https://github.com/example/old-exporter/releases/latest"
+}

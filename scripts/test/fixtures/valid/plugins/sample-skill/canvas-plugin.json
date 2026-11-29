@@ -1,0 +1,11 @@
+{
+  "id": "sample-skill",
+  "name": "Sample Skill",
+  "description": "An Agent Skill used by the registry tests.",
+  "kind": "agent",
+  "runsIn": "Any Agent host with Canvas MCP",
+  "worksWith": { "agent-api": "3.0" },
+  "maintainers": ["octocat"],
+  "version": "0.1.0",
+  "build": { "runtime": "python", "test": "python -m unittest", "files": ["skill/"] }
+}
