@@ -74,11 +74,17 @@ function checkRule(
     pins: rule.pins,
     parameters: rule.parameters,
   };
-  validateMapping(
-    { ...item, pinNames: item.pinNames.filter((p) => !omitted.has(p)) },
-    mapping,
-    catalog,
-  );
+  let deviceError: BackendError | undefined;
+  try {
+    validateMapping(
+      { ...item, pinNames: item.pinNames.filter((p) => !omitted.has(p)) },
+      mapping,
+      catalog,
+    );
+  } catch (error) {
+    if (!(error instanceof BackendError)) throw error;
+    deviceError = error;
+  }
   for (const inst of item.instances) {
     try {
       validateMapping(
@@ -93,17 +99,21 @@ function checkRule(
         catalog,
       );
     } catch (error) {
+      const details = deviceError?.details;
       throw new BackendError(
-        "INSTANCE_MAPPING_MISMATCH",
-        `Mapping does not fit ${inst.id}`,
+        deviceError?.code ?? "INSTANCE_MAPPING_MISMATCH",
+        deviceError?.message ?? `Mapping does not fit ${inst.id}`,
         {
+          ...(details && typeof details === "object" ? details : {}),
           device: deviceKey(item.master),
           instanceId: inst.id,
+          view: inst.view ?? item.master.view,
           cause: String(error),
         },
       );
     }
   }
+  if (deviceError) throw deviceError;
 }
 
 /** Data-only settings for CLI, a future menu dialog, or an agent tool. */
@@ -234,24 +244,32 @@ export function saveMappings(
 ) {
   const table = MappingTableSchema.parse(edits),
     inventory = scanDesign(snapshot);
-  const devices = new Map(inventory.items.map(item => [deviceKey(item.master), item]));
-  for (const [key, rule] of Object.entries(table.devices)) {
-    if (!rule || "omit" in rule) continue;
-    const [library, cell] = key.split("/");
-    // An unused entry can still be checked against the target catalog.
-    const item = devices.get(key) ?? {
-      master: { library: library!, cell: cell!, view: "" },
-      pinNames: [...Object.keys(rule.pins), ...rule.omitPins],
-      parameterNames: Object.keys(rule.parameters),
-      instances: [],
-    };
+  const used = new Set<string>();
+  function validate(item: Parameters<typeof checkRule>[0], rule: DeviceRule) {
     try {
       checkRule(item, rule, catalog);
     } catch (error) {
       if (!(error instanceof BackendError)) throw error;
       const details = error.details && typeof error.details === "object" ? error.details : {};
-      throw new BackendError(error.code, error.message, { ...details, device: key });
+      throw new BackendError(error.code, error.message, { ...details, device: deviceKey(item.master) });
     }
+  }
+  for (const item of inventory.items) {
+    const key = deviceKey(item.master);
+    used.add(key);
+    const rule = table.devices[key];
+    if (rule) validate(item, rule);
+  }
+  for (const [key, rule] of Object.entries(table.devices)) {
+    if (used.has(key) || !rule || "omit" in rule) continue;
+    const [library, cell] = key.split("/");
+    // An unused entry can still be checked against the target catalog.
+    validate({
+      master: { library: library!, cell: cell!, view: "" },
+      pinNames: [...Object.keys(rule.pins), ...rule.omitPins],
+      parameterNames: Object.keys(rule.parameters),
+      instances: [],
+    }, rule);
   }
   const previous = MappingTableSchema.parse(existing);
   const changes = Object.entries(table.devices).flatMap(([device, after]) => {

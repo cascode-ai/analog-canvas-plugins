@@ -63,7 +63,7 @@ node dist/packages/cli/src/main.js save-mappings /tmp/design.snapshot.json --set
 node dist/packages/cli/src/main.js convert /tmp/design.snapshot.json --out work/design-result
 ```
 
-`--dry-run` 只读校验，`result.changes` 按器件给出旧规则 `before` 和新规则 `after`。新增条目没有 `before`，已有的空规则显示为 `before: null`。校验报错时按器件键定位，实例不兼容时还会返回 `instanceId`。没有出现在快照中的条目只校验目标目录可验证的字段。
+`--dry-run` 只读校验，`result.changes` 按器件给出旧规则 `before` 和新规则 `after`。新增条目没有 `before`，已有的空规则显示为 `before: null`。同一库和 cell 的所有 view 共用规则，预检和保存都会核对每个实例。不兼容时可按 `device`、`instanceId` 和 `view` 定位。没有出现在快照中的条目只校验目标目录可验证的字段。
 
 规则默认保存到本安装目录的 `personal/mappings.json`。替换同名规则需核对差异后加 `--replace`，其余已有规则会保留。保存后 `convert` 可直接用快照和映射表离线重放。 `null` 明确选择自动使用源符号或方框。
 

@@ -127,3 +127,42 @@ test("read-only validation identifies the rule and any incompatible instance bef
   assert.equal(mismatch.details.instanceId, "R2");
   await assert.rejects(fs.stat(personal), { code: "ENOENT" });
 });
+
+test("preview and save validate every instance sharing a mapping across source views", async t => {
+  const { source, snapshot, dir } = await setup(t);
+  const [incompatible, compatible] = source.instances;
+  incompatible.view = "symbol-alt";
+  compatible.view = "symbol";
+  incompatible.properties = incompatible.properties.filter(p => p.name !== "r");
+  incompatible.effectiveCdfParameters = incompatible.effectiveCdfParameters.filter(p => p.name !== "r");
+  const settings = path.join(dir, "proposal.json"), personal = path.join(dir, "personal.json");
+  await fs.writeFile(settings, JSON.stringify({ version: 1, devices: { [device]: rule } }));
+  for (const instances of [[incompatible, compatible], [compatible, incompatible]]) {
+    await fs.writeFile(snapshot, JSON.stringify({ ...source, instances }));
+    for (const flags of [["--dry-run"], []]) {
+      const result = run("save-mappings", snapshot, "--settings", settings, "--mappings", personal, ...flags);
+      assert.equal(result.ok, false);
+      assert.equal(result.error.details.device, device);
+      assert.equal(result.error.details.instanceId, "R1");
+      assert.equal(result.error.details.view, "symbol-alt");
+      await assert.rejects(fs.stat(personal), { code: "ENOENT" });
+    }
+  }
+});
+
+test("a pin unique to a source view identifies the incompatible instance", async t => {
+  const { source, snapshot, dir } = await setup(t);
+  const alternate = structuredClone(source.symbols[0]);
+  alternate.id = "sense-variant";
+  alternate.terminals.push({ name: "SENSE", pins: [] });
+  source.symbols.push(alternate);
+  source.instances[1].view = "sense";
+  source.instances[1].symbolId = alternate.id;
+  await fs.writeFile(snapshot, JSON.stringify(source));
+  const settings = path.join(dir, "proposal.json");
+  await fs.writeFile(settings, JSON.stringify({ version: 1, devices: { [device]: rule } }));
+  const { error } = run("save-mappings", snapshot, "--settings", settings, "--mappings", path.join(dir,"personal.json"), "--dry-run");
+  assert.equal(error.code, "PIN_COVERAGE");
+  assert.equal(error.details.instanceId, "R2");
+  assert.equal(error.details.view, "sense");
+});
