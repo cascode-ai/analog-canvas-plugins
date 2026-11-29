@@ -143,7 +143,8 @@ function assemble(
   doc: NativeCell,
   plan: NativePlan,
   before: ReadNet[],
-  pinLocations: Map<string, [number, number]>,
+  gridLandings: Map<string, [number, number]>,
+  contactPoints: Map<string, [number, number]>,
 ) {
   const parts = new Map(doc.instances.map((i) => [i.id, i]));
   const grouped = new Set(doc.instanceGroups?.flatMap((g) => g.memberIds));
@@ -328,7 +329,7 @@ function assemble(
     } else {
       const coordinate =
         p.kind === "array-pin"
-          ? (pinLocations.get(stable([anchored!.instanceId, p.pin])) ??
+          ? (gridLandings.get(stable([anchored!.instanceId, p.pin])) ??
             invalid("Canvas cannot locate array pin " + p.pin))
           : p.at;
       doc.junctions.push({
@@ -405,7 +406,7 @@ function assemble(
         : p.kind === "array-pin"
           ? groupMembers.get(p.arrayId)![0]
           : undefined;
-    const xy = "at" in p ? p.at : pinLocations.get(stable([instance, p.pin]));
+    const xy = "at" in p ? p.at : contactPoints.get(stable([instance, p.pin]));
     if (xy) pointCoordinates.set(p.id, xy);
   }
   return { added, pointCoordinates };
@@ -423,6 +424,7 @@ export async function convertNativeConnectivity(
       doc: NativeCell,
       points: Map<string, [number, number]>,
       pins: Map<string, [number, number]>,
+      outward: Map<string, [number, number]>,
     ) => void;
   },
 ) {
@@ -495,7 +497,9 @@ export async function convertNativeConnectivity(
           "Canvas scalar Net names or terminal memberships differ from the supplied source",
         );
     }
-    const pinLocations = new Map<string, [number, number]>();
+    const gridLandings = new Map<string, [number, number]>();
+    const contactPoints = new Map<string, [number, number]>();
+    const outward = new Map<string, [number, number]>();
     const leaders = [
       ...new Set([
         ...plan.arrays.map((g) => g.members[0]!.instanceId),
@@ -515,9 +519,11 @@ export async function convertNativeConnectivity(
         if (!r.ok || !Array.isArray(r.value.pins))
           invalid("Cannot inspect array leader " + leaders[i]);
         for (const pin of r.value.pins) {
-          const at = pin.connection?.gridLanding;
-          if (at)
-            pinLocations.set(stable([leaders[i], pin.name]), [at.x, at.y]);
+          const key = stable([leaders[i], pin.name]);
+          const {gridLanding, contactPoint, outward: direction} = pin.connection ?? {};
+          if (gridLanding) gridLandings.set(key, [gridLanding.x, gridLanding.y]);
+          if (contactPoint) contactPoints.set(key, [contactPoint.x, contactPoint.y]);
+          if (direction) outward.set(key, [direction.x, direction.y]);
         }
       }
     }
@@ -525,9 +531,10 @@ export async function convertNativeConnectivity(
       doc,
       plan,
       before,
-      pinLocations,
+      gridLandings,
+      contactPoints,
     );
-    geometry?.decorate(doc, pointCoordinates, pinLocations);
+    geometry?.decorate(doc, pointCoordinates, contactPoints, outward);
     await writeFile(file, JSON.stringify(project));
     const [exported] = await runLocal(canvas, work, [
       { tool: "export_file", args: { artifact: "project", outputPath: out } },

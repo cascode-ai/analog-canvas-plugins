@@ -159,7 +159,7 @@ def convert(data, config, presentation=None):
         raise ValueError("Duplicate library/cell mapping")
     report = {"source": data["source"], "mapping": config, "warnings": list(data["warnings"]), "information": [],
               "placements": [], "parameterSources": {}, "unconvertedShapes": []}
-    report.update(presentation=presentation, hiddenBulkPins=[], endpointMarkers=[], hiddenBulkSegments=[], hiddenBulkLabels=[])
+    report.update(presentation=presentation, generatedBulkRoutes=[], hiddenBulkPins=[], endpointMarkers=[], hiddenBulkSegments=[], hiddenBulkLabels=[])
     report["replacedNetLabels"] = []
     report["canvasSymbols"] = config.get("canvasSymbols")
     document = {"id": doc_id, "name": data["source"]["cell"], "revision": 0, "sourceStatus": "in-sync",
@@ -355,16 +355,12 @@ def convert(data, config, presentation=None):
                         document["connectivityEvidence"].append({"id": uid("claim", identity), "kind": "name-claim",
                             "netId": net_ids[terminal["netId"]], "name": "0", "scope": "global", "powerDomain": "ground",
                             "owner": {"kind": "power-marker", "objectId": identity}})
-            terminal_nets = {rule["pins"].get(t["name"]): t["netId"] for t in inst["terminals"]}
-            shared_supply_bulk = (rule["symbol"] in ("nmos", "pmos") and
-                                  terminal_nets.get("D") == terminal_nets.get("S") == terminal_nets.get("B") and
-                                  domains.get(terminal_nets.get("B")))
             for terminal in inst["terminals"]:
                 if terminal["netId"]:
                     mapped = rule["pins"][terminal["name"]]
                     if (rule["symbol"] in ("nmos", "pmos") and mapped == "B" and
                             domains[terminal["netId"]] and
-                            (presentation["bulkVisibility"] == "hide-power-ground" or shared_supply_bulk)):
+                            presentation["bulkVisibility"] == "hide-power-ground"):
                         hidden_bulk[terminal["netId"]].add(source_pins[mapped])
                         report["hiddenBulkPins"].append({"sourceId": inst["id"], "targetId": identity,
                                                         "pin": mapped, "netId": terminal["netId"]})
@@ -515,11 +511,12 @@ def convert(data, config, presentation=None):
                 sum((target_join[k] - contact[k]) * outward[k] for k in (0, 1)) <= 0:
             continue
         edges.remove(short_edges[0])
-        if not domains[net_id]:
+        visible_body = not domains[net_id] or presentation["bulkVisibility"] == "all"
+        if visible_body:
             edges.append((b, join))
             source_nodes[net_id].add(join)
         report["sdbTemplates"].append({"sourceId": inst["id"], "netId": net_id,
-                                       "mode": "body-to-rail" if not domains[net_id] else "source-drain-only"})
+                                       "mode": "body-to-rail" if visible_body else "source-drain-only"})
     # Split in source space before grid snapping, so fractional diagonal taps
     # remain attached. Crossings alone add no node; each net has its own graph.
     segments = split_source_segments(source_segments, source_nodes, transform)
@@ -669,6 +666,8 @@ def convert(data, config, presentation=None):
                 report["endpointMarkers"].append({"id": marker_id, "netId": name, "name": net["name"],
                                                    "kind": domain or "port", "at": xy(p)})
 
+        drawn_bodies = set()
+
         def route(start, end, points, key, preserve=False):
             start, end, points = terminal_first(start, end, points)
             points = simplify(points) if preserve else orthogonal_points(points)
@@ -677,8 +676,12 @@ def convert(data, config, presentation=None):
                 "kind": "bend", "bendId": uid("bend", rid, n), "position": xy(p)}} for n, p in enumerate(points[1:-1])]
             legs.append({"id": uid("leg", rid, "end"), "mode": "manual", "to": {"kind": "endpoint", "endpoint": end}})
             document["routes"].append({"id": rid, "netId": nid, "start": start, "legs": legs})
-            if any(e["kind"] == "terminal" and e["pinName"] == "B" for e in (start, end)):
-                document["routes"][-1]["presentation"] = "bulk-dashed"
+            for endpoint in (start, end):
+                if (endpoint["kind"] == "terminal" and endpoint["pinName"] == "B" and
+                        target_instances[endpoint["instanceId"]]["symbolId"] in ("nmos", "pmos")):
+                    drawn_bodies.add(endpoint["instanceId"])
+                    document["routes"][-1]["presentation"] = "bulk-dashed"
+            return document["routes"][-1]
 
         visited = set()
         for a in sorted(anchors):
@@ -703,6 +706,44 @@ def convert(data, config, presentation=None):
                 for i, pin in endpoints[name].get(p, []):
                     route({"kind": "terminal", "instanceId": i, "pinName": pin}, node_refs[p],
                           [endpoint_positions[(i, pin)], p], [i, pin])
+        # A recorded bulk connection can be implicit everywhere in the OA drawing.
+        # Give each such connection an editable local branch without changing the OA net.
+        members = {(t["instanceId"], t["pinName"]) for t in terms}
+        for term in terms:
+            iid, pin = term["instanceId"], term["pinName"]
+            if pin != "B" or target_instances[iid]["symbolId"] not in ("nmos", "pmos"):
+                continue
+            if domains[name] and presentation["bulkVisibility"] == "hide-power-ground":
+                continue
+            if iid in drawn_bodies:
+                continue
+            body = endpoint_positions[(iid, "B")]
+            outward = endpoint_outward[(iid, "B")]
+            lead = tuple(body[k] + 3 * grid * outward[k] for k in (0, 1))
+            peer = next((p for p in ("S", "D") if (iid, p) in members), None)
+            if peer:
+                end = endpoint_positions[(iid, peer)]
+                approach = tuple(end[k] + grid * endpoint_outward[(iid, peer)][k] for k in (0, 1))
+                corner = (lead[0], approach[1]) if outward[0] else (approach[0], lead[1])
+                body_route = route({"kind": "terminal", **term}, {"kind": "terminal", "instanceId": iid, "pinName": peer},
+                                   [body, lead, corner, approach, end], ["body-tie", iid])
+            else:
+                jid = uid("body-end", iid)
+                document["junctions"].append({"id": jid, "netId": nid, "position": xy(lead), "role": "route-anchor"})
+                body_route = route({"kind": "terminal", **term}, {"kind": "junction", "junctionId": jid},
+                                   [body, lead], ["body-stub", iid])
+                label = uid("body-label", iid)
+                document["annotations"].append({"id": label, "kind": "net-label", "netId": nid,
+                    "binding": {"kind": "net-name", "netId": nid},
+                    "anchor": {"kind": "route", "routeId": body_route["id"], "legId": body_route["legs"][-1]["id"],
+                               "t": 1, "normalOffset": 0, "direction": "forward", "orientation": "horizontal",
+                               "fallbackPosition": xy(lead)},
+                    "alignment": "start", "rotation": 0, "locked": False})
+                document["connectivityEvidence"].append({"id": uid("claim", label), "kind": "name-claim",
+                    "netId": nid, "name": net["name"], "owner": {"kind": "net-label", "annotationId": label},
+                    "scope": "global" if net["isGlobal"] else "local"})
+            report["generatedBulkRoutes"].append({"targetId": iid, "routeId": body_route["id"],
+                                                 "netId": name, "peerPin": peer})
         # A formal cell pin already displays the net name; labels remain for nets without one.
         labels = labels_by_net[name]
         # The following branches either draw the net name or explicitly account

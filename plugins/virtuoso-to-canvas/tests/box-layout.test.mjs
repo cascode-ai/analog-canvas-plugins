@@ -95,12 +95,18 @@ test('bulk branch stops at first same-net contact and splits the main conductor'
   doc.routes=[createRoutePath({id:'main',netId:'n',start:ep('a'),end:ep('b'),bends:[],modes:['manual']}),
     createRoutePath({id:'foreign',netId:'other',start:ep('foreign-a'),end:ep('foreign-b'),bends:[],modes:['manual']}),
     {...createRoutePath({id:'bulk',netId:'n',start,end:ep('end'),bends:[{x:p.x+40,y:p.y}],modes:['manual','manual']}),presentation:'bulk-dashed'}];
+  const anchor={kind:'route',routeId:'bulk',legId:doc.routes.at(-1).legs.at(-1).id,t:1,
+    normalOffset:0,direction:'forward',orientation:'horizontal',fallbackPosition:{x:p.x+40,y:p.y+20}};
+  doc.annotations.push({id:'body-name',kind:'net-label',netId:'n',binding:{kind:'net-name',netId:'n'},
+    anchor,alignment:'start',rotation:0,locked:false});
   const nets=structuredClone(doc.nets);
   const changes=trimBulkRoutes(doc,resolver);
   assert.equal(changes.length,1);assert.deepEqual(changes[0].contact,{x:p.x+40,y:p.y});
   assert.deepEqual(doc.nets,nets);
   const bulk=doc.routes.find(r=>r.id==='bulk'),end=routeEnd(bulk);
   assert.equal(end.kind,'junction');
+  assert.equal(anchor.legId,bulk.legs.at(-1).id);
+  assert.deepEqual(anchor.fallbackPosition,changes[0].contact);
   assert.equal(doc.routes.filter(r=>[r.start,routeEnd(r)].some(e=>e.kind==='junction'&&e.junctionId===end.junctionId)).length,3);
   assert.deepEqual(trimBulkRoutes(doc,resolver),[]);
   assert.deepEqual(await codes(project,['VISUAL_ROUTE_OVERLAP']),[]);

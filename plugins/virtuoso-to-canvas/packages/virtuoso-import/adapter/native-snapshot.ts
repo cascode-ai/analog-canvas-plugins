@@ -9,6 +9,8 @@ import {
   validateSnapshot,
   z,
   type OperationOptions,
+  resolveUserConfig,
+  type ResolvedUserConfig,
   type Snapshot,
 } from "../core/index.js";
 import {
@@ -21,6 +23,7 @@ import {
   type SourceWire,
   type GeometryReport,
 } from "./native-geometry.js";
+import { planMosBodies, drawMosBodies, type MosContact } from "./native-bulk.js";
 import { convertDesign, type Runtime } from "./index.js";
 import {
   convertNativeConnectivity,
@@ -176,6 +179,7 @@ export async function convertNativeSnapshot(
     runtime: Runtime;
     canvas: CanvasMcp;
     scale?: number | "auto";
+    presentation?: ResolvedUserConfig["presentation"];
   },
 ) {
   const source = validateSnapshot(input),
@@ -329,6 +333,7 @@ export async function convertNativeSnapshot(
   );
   const contacts = new Map<string, string>();
   const pinSources: SourcePin[] = [];
+  const mosContacts: MosContact[] = [];
   const sourceNets = new Map(evidence.nets.map((n) => [n.id, n.members]));
   const signalIds = (members: string[]) =>
     members.map((n) => netByName.get(n)!.id);
@@ -395,7 +400,19 @@ export async function convertNativeSnapshot(
           ? { id: point, kind: "array-pin", arrayId: groupId, pin: target }
           : { id: point, kind: "scalar-pin", instanceId: part.id, pin: target },
       );
-      for (const pin of t.pins) contacts.set(key(pin.worldCenter, ns), point);
+      const nativeMos = part.type === "nmos" || part.type === "pmos";
+      if (nativeMos && t.pins[0]) {
+        mosContacts.push({
+          instance: part.id, pin: target, point, nets: signalIds(ns), names: ns,
+          at: projectPoint(t.pins[0].worldCenter, scale),
+        });
+      }
+      for (const pin of t.pins) {
+        const contact = key(pin.worldCenter, ns);
+        // If S/D and B share an OA coordinate, attach the conductor to S/D.
+        if (!nativeMos || target !== "B" || !contacts.has(contact))
+          contacts.set(contact, point);
+      }
     }
   }
   for (const p of evidence.endpoints) {
@@ -526,6 +543,8 @@ export async function convertNativeSnapshot(
       });
     }
   }
+  const mosBodies = planMosBodies(plan, wireGeometry, physicalPorts, mosContacts,
+    options.presentation ?? resolveUserConfig().presentation);
   const geometry: GeometryReport = {
     pins: [],
     ports: portGeometry,
@@ -540,14 +559,14 @@ export async function convertNativeSnapshot(
     [...netByName.values()],
     {
       inspectInstanceIds: placements.map((p) => p.targetId),
-      decorate(cell, points, pins) {
+      decorate(cell, points, pins, outward) {
         drawNativeGeometry(
           {
             source,
             scale,
             physicalPorts,
             pinSources,
-            wireGeometry,
+            wireGeometry: wireGeometry.filter(w => !mosBodies.hidden.has(w.route)),
             netByName,
             geometry,
           },
@@ -555,6 +574,7 @@ export async function convertNativeSnapshot(
           points,
           pins,
         );
+        drawMosBodies(mosBodies, cell, points, outward);
       },
     },
   );
@@ -614,6 +634,12 @@ export async function convertNativeSnapshot(
         0,
       ),
       verifiedPortMembers: evidence.ports.length,
+      mosBodies: {
+        dashedRoutes: [...mosBodies.dashed],
+        hiddenSourceRoutes: [...mosBodies.hidden],
+        generatedLocalTies: mosBodies.fallback.filter(f => f.peer).map(f => f.wire),
+        generatedNamedStubs: mosBodies.fallback.filter(f => !f.peer).map(f => f.wire),
+      },
       sourcePortMarkerPins: evidence.endpoints.filter((p) =>
         portMarkers.has(p.sourceInstance),
       ).length,

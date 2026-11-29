@@ -69,7 +69,7 @@ export const DEFAULT_USER_CONFIG: ResolvedUserConfig =
       caseSensitive: false,
       powerNets: ["VDD", "VDD!", "VCC", "VCC!", "AVDD", "DVDD", "PVDD", "VDDIO", "VDDA", "VDDD"],
       groundNets: ["GND", "GND!", "VSS", "VSS!", "AGND", "DGND", "PGND", "AVSS", "DVSS", "VSSA", "VSSD", "0"],
-      bulkVisibility: "hide-power-ground",
+      bulkVisibility: "all",
       plainLabels: false,
       showInstanceNames: true,
       decorateOpenEnds: true,

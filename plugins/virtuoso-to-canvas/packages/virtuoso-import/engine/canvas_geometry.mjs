@@ -94,8 +94,10 @@ export function resolveEndpointPoint(doc, resolver, endpoint) {
 // Every leg this converter writes is manual: straight segments between points.
 export function resolveRouteGeometry(doc, resolver, route) {
   if (route.legs.some(leg => leg.mode !== 'manual')) return null;
-  const start = resolveEndpointPoint(doc, resolver, route.start);
-  const end = resolveEndpointPoint(doc, resolver, routeEnd(route));
+  // The rendered manual leg reaches the symbol ink. An auxiliary pin's grid
+  // landing can differ from its displayed contact by a few drawing units.
+  const start = resolveEndpointConnection(doc, resolver, route.start)?.contactPoint;
+  const end = resolveEndpointConnection(doc, resolver, routeEnd(route))?.contactPoint;
   if (!start || !end) return null;
   const centerline = [start, ...route.legs.slice(0, -1).map(leg => ({...leg.to.position})), end];
   const segments = centerline.slice(1).map((to, n) => ({from: centerline[n], to}));

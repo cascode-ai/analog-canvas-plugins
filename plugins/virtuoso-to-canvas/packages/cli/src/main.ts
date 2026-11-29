@@ -233,7 +233,7 @@ const help = `Offline Virtuoso to Analog Canvas converter (no Bridge or LLM)
   native-connectivity PROJECT.icproj.json --settings PLAN.json --out NEW_DIRECTORY [--canvas-mcp PATH]
   bind-child PARENT.icproj.json --child CHILD.icproj.json --settings BINDING.json --out NEW_DIRECTORY [--canvas-mcp PATH]
   native-evidence SNAPSHOT --out NEW_DIRECTORY
-  native-convert SNAPSHOT --out NEW_DIRECTORY [--mappings FILE] [--scale NUMBER|auto] [--canvas-mcp PATH]
+  native-convert SNAPSHOT --out NEW_DIRECTORY [--mappings FILE] [--config FILE] [--scale NUMBER|auto] [--canvas-mcp PATH]
   config [FILE]
 Default personal files: INSTALLATION/personal/config.json and personal/mappings.json.
 Canvas check: convert and check open the result with a Canvas MCP in local mode (--canvas-mcp, else CANVAS_MCP;
@@ -285,7 +285,7 @@ const allowed: Record<string, string[]> = {
   "native-connectivity": ["settings", "out", "canvas-mcp"],
   "native-evidence": ["out"],
   "bind-child": ["child","settings","out","canvas-mcp"],
-  "native-convert": ["out","mappings","scale","canvas-mcp"],
+  "native-convert": ["out","mappings","scale","config","canvas-mcp"],
   catalog: [],
   defaults: [],
   config: [],
@@ -429,7 +429,8 @@ async function main() {
       const out=required("out"), table=prepareMappings(data,await json(path.join(runtime.root,"rules/builtin/mappings.json")),
         catalog,await readPersonal(mappingPath,typeof flags.mappings!=="string")).settings;
       const scale = flags.scale === "auto" ? "auto" : typeof flags.scale === "string" ? Number(flags.scale) : undefined;
-      const result=await convertNativeSnapshot(data,table,{...options,runtime,canvas,scale});
+      const config=await readUserConfig(typeof flags.config==="string"?flags.config:path.join(runtime.root,"personal/config.json"),typeof flags.config!=="string");
+      const result=await convertNativeSnapshot(data,table,{...options,runtime,canvas,scale:scale??config.conversion.scale,presentation:config.presentation});
       await bundle(out,{"project.icproj.json":encode(result.project),"report.json":encode(result.report)});
       const {verifiedNets,verifiedDeviceEndpoints,verifiedPortMembers,arrays,wires,sourceDrawingShapesOmitted}=result.report;
       process.stdout.write(encode({ok:true,status:sourceDrawingShapesOmitted.length?"success_with_warnings":"success",output:path.resolve(out),
