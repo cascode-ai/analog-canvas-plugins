@@ -9,6 +9,7 @@ import {
   validateSnapshot,
   z,
   type OperationOptions,
+  type Snapshot,
 } from "../core/index.js";
 import {
   drawNativeGeometry,
@@ -27,6 +28,94 @@ import {
   type NativePlan,
   type ReadNet,
 } from "./native-connectivity.js";
+
+type QuarterTurn = 0 | 90 | 180 | 270;
+
+// Compare the pin-layer polygon body with the master origin (the electrical contact).
+// Cadence pin symbols can have text and instance boundaries on different sides.
+function portBodyDirection(
+  master: Snapshot["symbols"][number] | undefined,
+): Position | undefined {
+  if (!Array.isArray(master?.shapes)) return;
+  const points: Position[] = [];
+  for (const shape of master.shapes) {
+    if (shape?.layer !== "pin" || shape.type !== "polygon") continue;
+    const polygon = z.array(Point).min(3).safeParse(shape.points);
+    if (polygon.success) points.push(...polygon.data);
+  }
+  if (!points.length) return;
+  const xs = points.map((p) => p[0]),
+    ys = points.map((p) => p[1]);
+  const x = Math.min(...xs) + Math.max(...xs),
+    y = Math.min(...ys) + Math.max(...ys);
+  const epsilon = 1e-9 * Math.max(1, ...xs.map(Math.abs), ...ys.map(Math.abs));
+  if (Math.abs(x) > epsilon && Math.abs(y) <= epsilon)
+    return [-Math.sign(x), 0];
+  if (Math.abs(y) > epsilon && Math.abs(x) <= epsilon)
+    return [0, -Math.sign(y)];
+}
+
+/** Orient the east-facing native P in the same direction as the OA electrical contact. */
+export function nativePortOrientation(
+  marker: Snapshot["instances"][number] | undefined,
+  master?: Snapshot["symbols"][number],
+) {
+  const unverified = (reason: string) => ({
+    status: "unverified",
+    reason,
+    rotation: 0 as QuarterTurn,
+    mirror: undefined,
+    outward: null,
+  });
+  if (!marker) return unverified("missing-marker");
+  let local = portBodyDirection(master),
+    basis = "pin-polygon";
+  if (!local && marker.library === "basic") {
+    if (marker.view === "symbol" && marker.cell === "ipin") local = [1, 0];
+    if (marker.view === "symbol" && marker.cell === "opin") local = [-1, 0];
+    if (marker.view === "symbolr" && marker.cell === "iopin") local = [1, 0];
+    basis = "standard-marker-view";
+  }
+  if (!local) return unverified("ambiguous-marker-body");
+  const transform = marker.transform;
+  if (
+    transform != null &&
+    (!Array.isArray(transform) ||
+      stable(transform[0]) !== stable(marker.position) ||
+      typeof transform[2] !== "number" ||
+      transform[2] <= 0 ||
+      (marker.orientation != null && transform[1] !== marker.orientation))
+  )
+    return unverified("inconsistent-marker-transform");
+  const orientation =
+    marker.orientation ?? (Array.isArray(transform) ? transform[1] : undefined);
+  const match =
+    typeof orientation === "string"
+      ? /^(?:R(0|90|180|270)|M([XY])(R90)?)$/.exec(orientation)
+      : null;
+  if (!match) return unverified("unknown-marker-transform");
+  const mirrored = Boolean(match[2]);
+  let [x, y] = local;
+  if (match[2] === "X") y = -y;
+  if (match[2] === "Y") x = -x;
+  const oaRotation = mirrored ? (match[3] ? 90 : 0) : Number(match[1]);
+  for (let a = 0; a < oaRotation; a += 90) [x, y] = [-y, x];
+  const outward: Position = [x || 0, -y || 0];
+  const screenRotation =
+    outward[0] > 0 ? 0 : outward[1] > 0 ? 90 : outward[0] < 0 ? 180 : 270;
+  // Portable 'vertical' reflects local x before clockwise page rotation.
+  const rotation = ((screenRotation + (mirrored ? 180 : 0)) %
+    360) as QuarterTurn;
+  return {
+    status: "resolved",
+    basis,
+    sourceOrientation: orientation,
+    localOutward: local,
+    outward,
+    rotation,
+    mirror: mirrored ? ("vertical" as const) : undefined,
+  };
+}
 
 const lanesOf = (members: string[], source: string) => {
   const unique = [...new Set(members)];
@@ -86,14 +175,11 @@ export async function convertNativeSnapshot(
   options: OperationOptions & {
     runtime: Runtime;
     canvas: CanvasMcp;
-    scale?: number;
+    scale?: number | "auto";
   },
 ) {
   const source = validateSnapshot(input),
-    evidence = readNativeConnectivity(source),
-    scale = options.scale ?? 160;
-  if (!Number.isFinite(scale) || scale <= 0)
-    unsupported("Scale must be positive and finite");
+    evidence = readNativeConnectivity(source);
   for (const p of source.nativeConnectivity!.pins)
     if (p.members.length !== 1 || p.members[0] !== p.pin)
       unsupported(
@@ -140,13 +226,16 @@ export async function convertNativeSnapshot(
   }
   const template = await convertDesign(layout, mapping, {
     runtime: options.runtime,
-    scale,
+    scale: options.scale,
     signal: options.signal,
     onProgress: options.onProgress,
     allowSymbolOverlap: true,
     allowLabelOverlap: true,
     isolatedPorts: "keep",
   });
+  const { scale } = z
+    .object({ scale: z.number().finite().positive() })
+    .parse(template.report.mapping);
   // A portable schema 87 file carries only the symbols referenced at export.
   // Include the release's standard Cell Pin when upgrading the placement template.
   const portTemplate = generated("port-template", source.source);
@@ -357,9 +446,14 @@ export async function convertNativeSnapshot(
           " uses different internal and formal member names; supply an explicit alias interface",
       );
     const marker = t.pins[0]?.instanceId;
-    const world = marker
-      ? source.instances.find((i) => i.id === marker)?.position
-      : t.pins[0]?.worldCenter;
+    const occurrence = marker
+      ? source.instances.find((i) => i.id === marker)
+      : undefined;
+    const orientation = nativePortOrientation(
+      occurrence,
+      source.symbols.find((s) => s.id === occurrence?.symbolId),
+    );
+    const world = marker ? occurrence?.position : t.pins[0]?.worldCenter;
     if (!world || t.pins.length !== 1)
       unsupported("Port " + t.name + " needs one OA pin location");
     const ns = rows.map((p) => p.net),
@@ -377,10 +471,13 @@ export async function convertNativeSnapshot(
       nets: signalIds(ns),
       at: projectPoint(world, scale),
       direction,
+      rotation: orientation.rotation,
+      mirror: orientation.mirror,
     });
     contacts.set(key(world, ns), point);
     portGeometry.push({
       sourcePort: t.id,
+      orientation,
       marker: marker ?? null,
       source: world,
       figureCenter: t.pins[0]!.worldCenter,
@@ -469,6 +566,18 @@ export async function convertNativeSnapshot(
       (t: { interfaceInstanceIds: string[] }) =>
         t.interfaceInstanceIds.includes(port.id),
     );
+    const instance = reopened.instances.find(
+      (i: { id: string }) => i.id === port.id,
+    );
+    if (
+      !instance ||
+      (instance.rotation ?? 0) !== (port.rotation ?? 0) ||
+      instance.mirror !== port.mirror
+    )
+      unsupported(
+        "Reopened native port orientation differs from its source: " +
+          port.name,
+      );
     const actual = f?.signal?.members?.map(
       (m: { netId: string }) => m.netId,
     ) ?? [f?.netId];
@@ -510,6 +619,10 @@ export async function convertNativeSnapshot(
       ).length,
       sourceMembers: Object.fromEntries(memberIds),
       representations: template.report.representations,
+      scale,
+      ...(template.report.scaleFit
+        ? { scaleFit: template.report.scaleFit }
+        : {}),
       parameterSources: template.report.parameterSources,
       geometry,
       sourceDrawingShapesOmitted: geometry.omitted,

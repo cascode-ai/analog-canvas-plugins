@@ -4,7 +4,17 @@ Converts a Cadence Virtuoso schematic into an Analog Canvas Project file that
 you open in the Canvas editor. Conversion runs offline and needs no Canvas
 source, Bridge, LLM or cloud service.
 
-For a scalar Canvas Project whose nets and array members have already been established, the CLI can add native buses, Cell Pins and collapsed arrays. [Native connectivity input and example](docs/native-connectivity.md)
+For a fresh snapshot with OA member evidence, `native-convert` builds editable
+arrays, buses and Cell Pins directly. With the local Canvas MCP configured,
+run the following command with your mapping table.
+
+```sh
+node dist/packages/cli/src/main.js native-convert design.snapshot.json --mappings mappings.json --scale auto --out converted
+```
+
+Use a numeric scale when the drawing has no mapped symbols with measurable
+pin spans. The report lists source and target coordinates, omitted shapes
+and verified connections. [Native conversion inputs and limits](docs/native-connectivity.md)
 
 Ported from [virtuoso-canvas](https://github.com/Lzy23321/virtuoso-canvas)
 v0.1.0 by 学物理的小李 (Lzy23321), whose converter, mapping tables and Virtuoso

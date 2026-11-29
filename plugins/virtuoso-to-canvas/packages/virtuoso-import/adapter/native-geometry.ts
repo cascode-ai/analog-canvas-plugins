@@ -58,6 +58,40 @@ interface SourceGeometry {
   netByName: Map<string, ReadNet>;
   geometry: GeometryReport;
 }
+function projectedFraction(p:Position, a:Position, b:Position) {
+  const dx=b[0]-a[0], dy=b[1]-a[1], squared=dx*dx+dy*dy;
+  return squared ? Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/squared)) : 0;
+}
+
+/** An OA path may produce multiple editable routes. Keep each attached label on its source segment. */
+function labelsByRoute(shapes:Snapshot["shapes"], wires:SourceWire[]) {
+  const segments = new Map<string,SourceWire[]>(), labels = new Map<string,Snapshot["shapes"]>();
+  for (const wire of wires) {
+    if (!segments.has(wire.shape)) segments.set(wire.shape,[]);
+    segments.get(wire.shape)!.push(wire);
+  }
+  for (const label of shapes) {
+    if (label.type !== "label" || !label.attachedWireId) continue;
+    const path = segments.get(label.attachedWireId);
+    if (!path?.length) continue;
+    const position = Point.safeParse(label.position);
+    let owner = path[0]!, best = Infinity;
+    if (position.success) {
+      const p = position.data;
+      for (const segment of path) {
+        const [a,b] = segment.oa, t = projectedFraction(p,a,b);
+        const distance = Math.hypot(p[0]-a[0]-t*(b[0]-a[0]),p[1]-a[1]-t*(b[1]-a[1]));
+        if (distance < best) {
+          owner = segment;
+          best = distance;
+        }
+      }
+    }
+    if (!labels.has(owner.route)) labels.set(owner.route,[]);
+    labels.get(owner.route)!.push(label);
+  }
+  return labels;
+}
 export function drawNativeGeometry(
   {
     source,
@@ -188,6 +222,7 @@ export function drawNativeGeometry(
     points.set(id, moved);
   }
   const routes = new Map(cell.routes.map((r) => [r.id, r]));
+  const attachedLabels = labelsByRoute(source.shapes,wireGeometry);
   let order = nextLabelOrder(cell);
   for (const w of wireGeometry) {
     const a = points.get(w.from)!,
@@ -234,10 +269,7 @@ export function drawNativeGeometry(
       expected: w.oa.map((x) => projectPoint(x, scale)),
       actual: vertices,
     });
-    const attached = source.shapes.filter(
-      (s) =>
-        s.type === "label" && s.attachedWireId === w.shape && !used.has(s.id),
-    );
+    const attached = attachedLabels.get(w.route) ?? [];
     const free = [w.from, w.to].some(
       (e) => !physicalPorts.has(e) && degree.get(e) === 1,
     );
@@ -279,17 +311,7 @@ export function drawNativeGeometry(
             dx = end[0] - start[0],
             dy = end[1] - start[1],
             len = Math.hypot(dx, dy);
-          const t =
-            req && len
-              ? Math.max(
-                  0,
-                  Math.min(
-                    1,
-                    ((req[0] - start[0]) * dx + (req[1] - start[1]) * dy) /
-                      (len * len),
-                  ),
-                )
-              : 0.5;
+          const t = req ? projectedFraction(req,start,end) : 0.5;
           const distance = req
             ? Math.hypot(req[0] - start[0] - t * dx, req[1] - start[1] - t * dy)
             : -len;

@@ -231,7 +231,7 @@ const help = `Offline Virtuoso to Analog Canvas converter (no Bridge or LLM)
   check PROJECT.icproj.json --out NEW_DIRECTORY [--report REPORT.json] [--canvas-mcp PATH]
   native-connectivity PROJECT.icproj.json --settings PLAN.json --out NEW_DIRECTORY [--canvas-mcp PATH]
   native-evidence SNAPSHOT --out NEW_DIRECTORY
-  native-convert SNAPSHOT --out NEW_DIRECTORY [--mappings FILE] [--scale NUMBER] [--canvas-mcp PATH]
+  native-convert SNAPSHOT --out NEW_DIRECTORY [--mappings FILE] [--scale NUMBER|auto] [--canvas-mcp PATH]
   config [FILE]
 Default personal files: INSTALLATION/personal/config.json and personal/mappings.json.
 Canvas check: convert and check open the result with a Canvas MCP in local mode (--canvas-mcp, else CANVAS_MCP;
@@ -414,7 +414,8 @@ async function main() {
       if (!canvas) throw new BackendError("CANVAS_MCP_REQUIRED", "native-convert needs a local Canvas MCP");
       const out=required("out"), table=prepareMappings(data,await json(path.join(runtime.root,"rules/builtin/mappings.json")),
         catalog,await readPersonal(mappingPath,typeof flags.mappings!=="string")).settings;
-      const result=await convertNativeSnapshot(data,table,{...options,runtime,canvas,scale:typeof flags.scale==="string"?Number(flags.scale):undefined});
+      const scale = flags.scale === "auto" ? "auto" : typeof flags.scale === "string" ? Number(flags.scale) : undefined;
+      const result=await convertNativeSnapshot(data,table,{...options,runtime,canvas,scale});
       await bundle(out,{"project.icproj.json":encode(result.project),"report.json":encode(result.report)});
       const {verifiedNets,verifiedDeviceEndpoints,verifiedPortMembers,arrays,wires,sourceDrawingShapesOmitted}=result.report;
       process.stdout.write(encode({ok:true,status:sourceDrawingShapesOmitted.length?"success_with_warnings":"success",output:path.resolve(out),

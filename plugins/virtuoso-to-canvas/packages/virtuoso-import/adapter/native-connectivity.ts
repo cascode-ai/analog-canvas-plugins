@@ -39,6 +39,10 @@ export const NativeConnectivityPlanSchema = z.strictObject({
         at,
         name: id,
         direction: z.enum(["input", "output", "inout", "passive"]),
+        rotation: z
+          .union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)])
+          .optional(),
+        mirror: z.literal("vertical").optional(),
         nets,
       }),
       z.strictObject({ kind: z.literal("junction"), id, at, nets }),
@@ -83,7 +87,15 @@ const documentSchema = z.looseObject({
       id,
       type: id,
       name: z.string().optional(),
-      labels: z.array(z.looseObject({id, bind:z.unknown().optional(), order:z.number().optional()})).optional(),
+      labels: z
+        .array(
+          z.looseObject({
+            id,
+            bind: z.unknown().optional(),
+            order: z.number().optional(),
+          }),
+        )
+        .optional(),
     }),
   ),
   netlist: z.looseObject({
@@ -93,10 +105,11 @@ const documentSchema = z.looseObject({
   instanceGroups: z
     .array(z.looseObject({ id, memberIds: z.array(id) }))
     .optional(),
-  annotations: z.array(z.unknown()).default([]),
+  annotations: z
+    .array(z.looseObject({ id, order: z.number().optional() }))
+    .default([]),
   junctions: z.array(z.looseObject({ id })),
   routes: z.array(z.looseObject({ id })),
-  annotations: z.array(z.looseObject({id, order:z.number().optional()})).optional(),
   connections: z.looseObject({ unrouted: z.array(z.array(z.unknown())) }),
 });
 const projectSchema = z.looseObject({
@@ -135,7 +148,10 @@ function assemble(
   const parts = new Map(doc.instances.map((i) => [i.id, i]));
   const grouped = new Set(doc.instanceGroups?.flatMap((g) => g.memberIds));
   const groupMembers = new Map<string, string[]>();
-  const existingLabels = [...doc.instances.flatMap(i => i.labels ?? []), ...(doc.annotations ?? [])];
+  const existingLabels = [
+    ...doc.instances.flatMap((i) => i.labels ?? []),
+    ...(doc.annotations ?? []),
+  ];
   let labelOrder = nextLabelOrder(doc);
   const allocated = new Set(
     [
@@ -189,15 +205,15 @@ function assemble(
       referencePrefix: group.prefix,
     });
     const leader = parts.get(ids[0]!)!;
-    if (!leader.labels?.some(label => label.bind === "name")) {
-      const [x,y] = leader.coordinate as [number,number];
+    if (!leader.labels?.some((label) => label.bind === "name")) {
+      const [x, y] = leader.coordinate as [number, number];
       (leader.labels ??= []).push({
-        id: reserve("array-label-" + digest(group.id).slice(0,20)),
+        id: reserve("array-label-" + digest(group.id).slice(0, 20)),
         kind: "instance-label",
         bind: "name",
         order: labelOrder++,
         alignment: "start",
-        anchor: {offset: [20,-30], fallback: [x+20,y-30]},
+        anchor: { offset: [20, -30], fallback: [x + 20, y - 30] },
       });
     }
     groupMembers.set(group.id, ids);
@@ -275,6 +291,8 @@ function assemble(
         id: p.id,
         type: "port",
         coordinate: p.at,
+        ...(p.rotation ? { rotation: p.rotation } : {}),
+        ...(p.mirror ? { mirror: p.mirror } : {}),
         labels: [
           {
             id: reserve("label-" + digest(p.id).slice(0, 20)),
