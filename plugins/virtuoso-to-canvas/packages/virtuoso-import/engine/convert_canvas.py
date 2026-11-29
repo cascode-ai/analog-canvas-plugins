@@ -264,7 +264,7 @@ def convert(data, config, presentation=None):
         for rotation in (0, 90, 180, 270):
             for mirror in ("none", "x"):
                 # Boxes retain master geometry; do not infer mirror from collinear pins.
-                if "externalDefinitionId" in rule and source_orientation and (rotation, mirror) != source_orientation:
+                if "externalDefinitionId" in rule and "catalogSymbolId" not in rule and source_orientation and (rotation, mirror) != source_orientation:
                     continue
                 if not fit_pins:
                     continue
@@ -298,6 +298,8 @@ def convert(data, config, presentation=None):
                     break
         target = {"id": identity, "symbolId": rule["symbol"], "placement": {
             "position": xy(origin), "rotation": rotation, "mirror": mirror}}
+        if "variant" in rule:
+            target["symbolVariantId"] = rule["variant"]
         if rule["symbol"] in ("nmos", "pmos"):
             target["symbolVariantId"] = "textbook-3terminal"
         target_instances[identity] = target
@@ -335,7 +337,7 @@ def convert(data, config, presentation=None):
                 connected = {t["name"] for t in inst["terminals"] if t["netId"]}
                 report.setdefault("sourceUnconnectedBoxPins", []).extend(
                     {"instanceId": identity, "pinName": p} for p in pins if p not in connected)
-                representation = "source artwork" if rule.get("sourceArtwork") else "generic box"
+                representation = rule.get("catalogSymbolId") or ("source artwork" if rule.get("sourceArtwork") else "generic box")
                 report["warnings"].append(f"{inst['id']}: {representation} preserves external pins only; no internal circuit or simulation model")
             elif "deviceClass" in rule:
                 target["netlist"]["binding"] = {"kind": "primitive", "deviceClass": rule["deviceClass"]}

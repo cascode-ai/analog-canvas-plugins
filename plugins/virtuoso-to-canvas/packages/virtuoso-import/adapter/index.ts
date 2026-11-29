@@ -4,6 +4,8 @@ import os from "node:os";
 import { spawn } from "node:child_process";
 import {createGenericBoxes} from './generic-box.js';
 import {estimateSourceScale} from "./source-scale.js";
+import {captureMappedGates, type CapturedComponent} from './native-gates.js';
+import {nativeGates} from '../core/gate-interface.js';
 import {assessFidelity} from './fidelity.js';
 import {describeShapes} from './source-symbol.js';
 import {checkWithCanvas, type CanvasCheck} from './canvas-check.js';
@@ -57,7 +59,7 @@ interface CanvasSymbolTable {
   symbols: Array<{symbolId: string; name: string; category: string; defaultVariantId: string | null;
     pins: Array<{name: string; at: {x: number; y: number}; direction: string}>;
     parameters?: Array<{name: string}>;
-    variants: Array<{id: string; auxiliaryPins?: Array<{name: string}>}>}>;
+    variants: Array<{id: string; bounds?:{x:number; y:number; width:number; height:number}; hiddenPinNames?:string[]; auxiliaryPins?: Array<{name: string}>}>}>;
 }
 // Generated from the pinned Canvas MCP by scripts/generate-canvas-symbols.mjs.
 async function canvasSymbols(runtime: Runtime): Promise<CanvasSymbolTable> {
@@ -70,6 +72,7 @@ function canvasSymbol(table: CanvasSymbolTable, id: string) {
 }
 // Target symbols the converter maps to; their pins and parameters come from Canvas.
 const supported = [
+  ...nativeGates.map(id=>({id})),
   { id: "nmos" },
   { id: "pmos" },
   { id: "npn" },
@@ -87,7 +90,8 @@ export async function loadCatalog(runtime: Runtime): Promise<Catalog> {
   const table = await canvasSymbols(runtime);
   return supported.map(spec => {
     const symbol = canvasSymbol(table, spec.id);
-    return {...spec, pins: symbol.pins.map(p => p.name), parameters: (symbol.parameters ?? []).map(p => p.name)};
+    return {...spec, pins: symbol.pins.map(p => p.name),
+      parameters: nativeGates.includes(spec.id) ? [] : (symbol.parameters ?? []).map(p => p.name)};
   });
 }
 export async function loadFullCatalog(runtime: Runtime) {
@@ -256,6 +260,11 @@ export async function convertDesign(
   const scaleFit = requestedScale === "auto" ? estimateSourceScale(snapshot, mappings, table.symbols) : undefined;
   const scale = requestedScale === "auto" ? scaleFit!.scale : requestedScale;
   const boxes=createGenericBoxes(snapshot,mappings,scale,projection?.unmappedInstances);
+  const needsCapture=Object.values(boxes.instances).some(box=>box.sourceArtwork) ||
+    [...mappings.values()].some(mapping=>nativeGates.includes(mapping.symbol));
+  const builtins: CapturedComponent[] = needsCapture ? JSON.parse(await readFile(
+    path.join(options.runtime.root,'packages/virtuoso-import/engine/canvas-components.json'),'utf8')) : [];
+  const gates=captureMappedGates(snapshot,mappings,table.symbols,builtins);
   for (const net of snapshot.nets)
     if (busMode==='reject' && typeof net.numBits === "number" && net.numBits > 1)
       throw new BackendError(
@@ -291,6 +300,7 @@ export async function convertDesign(
         ]),
       ),
       ...(spec?.deviceClass ? { deviceClass: spec.deviceClass } : {}),
+      ...gates.instances[i.id],
       ...(boxes.instances[i.id] ? {externalDefinitionId:boxes.instances[i.id]!.definitionId, masterLabel:boxes.instances[i.id]!.label,
         sourceArtwork:boxes.instances[i.id]!.sourceArtwork} : {}),
     };
@@ -306,7 +316,7 @@ export async function convertDesign(
     await writeFile(inputFile, JSON.stringify(filtered));
     await writeFile(
       mappingFile,
-      JSON.stringify({ version: 1, grid: 10, scale, rules, customSymbols:boxes.symbols, externalDefinitions:boxes.definitions,
+      JSON.stringify({ version: 1, grid: 10, scale, rules, customSymbols:{...boxes.symbols,...gates.geometry}, externalDefinitions:[...boxes.definitions,...gates.definitions],
         symbolDefinitions: Object.fromEntries([...new Set(rules.map(rule => rule.symbol))]
           .flatMap(id => { const symbol=table.symbols.find(s => s.symbolId === id); return symbol ? [[id, symbol]] : []; })),
         canvasSymbols: table.generatedFrom,
@@ -375,14 +385,13 @@ export async function convertDesign(
       if (!mapped) return [];
       const box=boxes.instances[instance.id];
       return [{instanceId:instance.id, sourceSymbolId:instance.symbolId, targetSymbolId:mapped.symbol,
+        ...gates.instances[instance.id],
         kind:box ? (box.sourceArtwork ? 'source-symbol' : 'generic-box') : 'native',
         reason:box?.reason ?? 'mapped-native',
         shapes:box?.shapes ?? describeShapes(sourceMasters.get(instance.symbolId)!,'mapped-native')}];
     });
-    if (sourceSymbols.length) {
-      const builtins: Array<{symbol:{id:string}}> = JSON.parse(await readFile(
-        path.join(options.runtime.root,'packages/virtuoso-import/engine/canvas-components.json'),'utf8'));
-      const available=new Map([...builtins,...boxes.components].map(c => [c.symbol.id,c]));
+    if (sourceSymbols.length || gates.components.length) {
+      const available=new Map([...builtins,...boxes.components,...gates.components].map(c => [c.symbol.id,c]));
       const used=new Set(written.documents.flatMap(d => d.instances.map(i => i.symbolId)));
       written.componentDefinitions=[...used].sort().map(id => {
         const component=available.get(id);

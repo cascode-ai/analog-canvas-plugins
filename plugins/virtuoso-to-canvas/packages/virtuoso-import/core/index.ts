@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { gateVariant, nativeGates } from './gate-interface.js';
 import {
   BackendError,
   SnapshotSchema,
@@ -254,9 +255,14 @@ export function validateMapping(
   if (targets.some((p) => !target.pins.includes(p)))
     throw new BackendError("UNKNOWN_TARGET_PIN", mapping.symbol);
   const isPort = mapping.symbol === "port";
+  const isGate = nativeGates.includes(mapping.symbol);
+  if ((mapping.externalSimulator || mapping.externalName) && !isGate)
+    throw new BackendError('INVALID_EXTERNAL_MAPPING', 'externalSimulator and externalName apply to external gate mappings');
+  const required = isGate && gateVariant(targets) === 'signal-pins'
+    ? target.pins.filter(pin => pin !== 'VDD' && pin !== 'VSS') : target.pins;
   if (
     !isPort &&
-    stable([...targets].sort()) !== stable([...target.pins].sort())
+    stable([...targets].sort()) !== stable([...required].sort())
   )
     throw new BackendError(
       "TARGET_PIN_COVERAGE",

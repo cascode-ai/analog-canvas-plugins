@@ -117,6 +117,8 @@ export const MappingSchema = z.strictObject({
   symbol: z.string().min(1),
   pins: StringMap,
   parameters: StringMap,
+  externalSimulator: z.string().min(1).optional(),
+  externalName: z.string().min(1).optional(),
 });
 export type Mapping = z.infer<typeof MappingSchema>;
 const DiagnosticSchema = z.strictObject({

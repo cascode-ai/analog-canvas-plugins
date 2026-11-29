@@ -27,6 +27,18 @@
 
 在 `catalog` 的 `result.symbols` 或准备结果 `catalog.json` 的 `symbols` 中选择 `conversion: "supported"` 的条目，按其 `pins` 和 `mappingParameters` 填写目标名称。例如 `resistor` 的引脚为 `1` 和 `2`，阻值参数为 `value`。目录来自此版本锁定的 Canvas MCP。另支持 `{ "symbol": "generic-box" }`，使用原生外部子电路方框，无需填写引脚映射。
 
+`buffer`、`inverter`、`nand-gate`、`nand-gate-3`、`nor-gate`、`nor-gate-3`、`d-flip-flop-q` 和 `delay-cell` 使用 Canvas 原生符号绘图，外部子电路按源 cell 名、源针名和 CDF 端序声明。例如：
+
+```json
+{
+  "symbol": "buffer",
+  "pins": { "INPUT": "A", "RESULT": "Y", "POWER": "VDD", "RETURN": "VSS" },
+  "externalSimulator": "spectre"
+}
+```
+
+源 master 的电源和地均已映射时显示 `supply-pins`，只有信号针时显示 `signal-pins`。每个实例须有完整 CDF 端序。各模拟器端序一致时可省略 `externalSimulator`，有冲突时用它指定采用哪一份 CDF。同一 master 共用一个外部声明。默认声明名称为源 cell 名。核实 PDK 实际调用的子电路名后，可用 `externalName` 指定。报告记录声明名称及其来源，PDK 的模型实现须另行提供。
+
 ## 七引脚 MOS 简化示例
 
 假设源引脚实际为 `D/G/S/B/ISO/PW/NW`，且用户决定不画额外三根引脚：

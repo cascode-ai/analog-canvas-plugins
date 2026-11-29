@@ -1,4 +1,5 @@
 import {isolatedPortInstances} from './isolated-ports.js';
+import {externalOrder, nativeGates} from './gate-interface.js';
 import {
   z,
   type Catalog,
@@ -22,6 +23,8 @@ export const DeviceRuleSchema = z.union([
     pins: z.record(z.string().min(1), z.string().min(1)).default({}),
     parameters: z.record(z.string().min(1), z.string().min(1)).default({}),
     omitPins: z.array(z.string().min(1)).default([]),
+    externalSimulator: z.string().min(1).optional(),
+    externalName: z.string().min(1).optional(),
   }),
 ]);
 export const MappingTableSchema = z.strictObject({
@@ -53,10 +56,11 @@ function checkRule(
   item: Pick<InventoryItem, "master" | "pinNames" | "parameterNames" | "instances">,
   rule: DeviceRule,
   catalog: Catalog,
+  instances: Map<string,Snapshot['instances'][number]>,
 ) {
   if ("omit" in rule) return;
   if (rule.symbol === "generic-box") {
-    if (Object.keys(rule.pins).length || Object.keys(rule.parameters).length || rule.omitPins.length)
+    if (Object.keys(rule.pins).length || Object.keys(rule.parameters).length || rule.omitPins.length || rule.externalSimulator || rule.externalName)
       throw new BackendError('INVALID_BOX_MAPPING', 'Automatic boxes retain all original pins; omit and parameter maps are not supported');
     if (item.pinNames.length > 128) throw new BackendError('BOX_PIN_LIMIT', deviceKey(item.master));
     return;
@@ -73,6 +77,8 @@ function checkRule(
     symbol: rule.symbol,
     pins: rule.pins,
     parameters: rule.parameters,
+    externalSimulator: rule.externalSimulator,
+    externalName: rule.externalName,
   };
   let deviceError: BackendError | undefined;
   try {
@@ -114,6 +120,12 @@ function checkRule(
     }
   }
   if (deviceError) throw deviceError;
+  if (nativeGates.includes(rule.symbol)) {
+    const orders = item.instances.map(occurrence =>
+      externalOrder(instances.get(occurrence.id)!, Object.keys(rule.pins), rule.externalSimulator));
+    if (orders.some(order => stable(order) !== stable(orders[0])))
+      throw new BackendError('EXTERNAL_INTERFACE_CONFLICT', 'CDF terminal order differs across instances of ' + deviceKey(item.master));
+  }
 }
 
 /** Data-only settings for CLI, a future menu dialog, or an agent tool. */
@@ -152,6 +164,8 @@ export function prepareMappings(
                   symbol: rule.symbol,
                   pins: rule.pins,
                   parameters: rule.parameters,
+                  ...(rule.externalSimulator ? {externalSimulator:rule.externalSimulator} : {}),
+                  ...(rule.externalName ? {externalName:rule.externalName} : {}),
                 },
               },
             ];
@@ -180,7 +194,7 @@ export function prepareMappings(
       let error: string | null = null;
       {
         try {
-          checkRule(item, rule ?? DeviceRuleSchema.parse({symbol:'generic-box'}), catalog);
+          checkRule(item, rule ?? DeviceRuleSchema.parse({symbol:'generic-box'}), catalog, instances);
         } catch (e) {
           error = String(e);
         }
@@ -243,11 +257,12 @@ export function saveMappings(
   existing: unknown = { version: 1, devices: {} },
 ) {
   const table = MappingTableSchema.parse(edits),
-    inventory = scanDesign(snapshot);
+    source = validateSnapshot(snapshot), inventory = scanDesign(source);
+  const instances = new Map(source.instances.map(instance => [instance.id, instance]));
   const used = new Set<string>();
   function validate(item: Parameters<typeof checkRule>[0], rule: DeviceRule) {
     try {
-      checkRule(item, rule, catalog);
+      checkRule(item, rule, catalog, instances);
     } catch (error) {
       if (!(error instanceof BackendError)) throw error;
       const details = error.details && typeof error.details === "object" ? error.details : {};
@@ -301,6 +316,7 @@ export function projectMappings(
     inventory = scanDesign(source),
     table = MappingTableSchema.parse(tableInput);
   const mappings = new Map<string, Mapping>();
+  const sourceInstances = new Map(source.instances.map(instance => [instance.id, instance]));
   const unmappedInstances = new Set<string>();
   const omittedInstances = new Set<string>(),
     omittedPins = new Map<string, Set<string>>();
@@ -320,7 +336,7 @@ export function projectMappings(
     if ((configured===undefined||configured===null) && unmappedDeviceMode==='error')
       throw new BackendError('UNMAPPED_DEVICE', `No mapping configured for ${key}`, {device:key,instances:item.instances.map(i=>i.id)});
     const rule = configured ?? DeviceRuleSchema.parse({symbol:'generic-box'});
-    checkRule(item, rule, catalog);
+    checkRule(item, rule, catalog, sourceInstances);
     for (const inst of item.instances) {
       if ("omit" in rule || isolatedPorts.has(inst.id) || (options.disabledInstances==='omit' && disabled.has(inst.id))) omittedInstances.add(inst.id);
       else {
@@ -330,6 +346,8 @@ export function projectMappings(
           symbol: rule.symbol,
           pins: rule.symbol === 'generic-box' ? Object.fromEntries((inst.pinNames ?? item.pinNames).map(p=>[p,p])) : rule.pins,
           parameters: rule.parameters,
+          ...(rule.externalSimulator ? {externalSimulator:rule.externalSimulator} : {}),
+          ...(rule.externalName ? {externalName:rule.externalName} : {}),
         });
       }
     }
