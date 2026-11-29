@@ -85,7 +85,9 @@ if (result.problems.length > 0) {
   } else if (options.report) {
     console.log(result.report)
     if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, result.report)
-    if (result.staleCopy && process.env.GITHUB_ACTIONS === 'true') console.log("::warning title=Canvas's index copy::is older than the current index")
+    if (process.env.GITHUB_ACTIONS === 'true') {
+      for (const { title, message } of result.warnings) console.log(`::warning title=${escapeProperty(title)}::${escapeData(message)}`)
+    }
     console.log(`Wrote ${INDEX_PATH} with each plugin's status.`)
   } else {
     if (result.readme !== undefined) await writeFile(join(root, README), result.readme)

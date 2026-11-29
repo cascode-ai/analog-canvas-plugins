@@ -15,7 +15,7 @@
 //   updateBranch(branch, base, path, text, message) → head: creates the branch at the commit
 //     base, or merges base into it, then commits text to path when it differs there
 //   openPull(branch) → { number, title, body }, or undefined; createPull({ title, body, head, base })
-//     → { number }; updatePull(number, { title, body })
+//     → { number }, or throws PullsNotAllowed; updatePull(number, { title, body })
 //   checkRuns(commit, name) → how many check runs of that name the commit has
 //   dispatchWorkflow(file, ref) starts that workflow on the branch ref
 import { createHash } from 'node:crypto'
@@ -26,6 +26,11 @@ export const REPOSITORY = 'cascode-ai/analog-canvas-plugins'
 export const REPOSITORY_URL = `https://github.com/${REPOSITORY}`
 export const CANVAS_REPOSITORY = 'cascode-ai/analog-canvas'
 export const CANVAS_INDEX_COPY = 'config/plugins-index.json'
+const NOT_ALLOWED = /not permitted to create or approve pull requests/
+
+// GitHub refuses GITHUB_TOKEN a pull request while the repository or its
+// organization does not allow GitHub Actions to create them.
+export class PullsNotAllowed extends Error {}
 
 export function openGitHub(env = process.env) {
   if (env.REGISTRY_GITHUB_FAKE) return fakeGitHub(env.REGISTRY_GITHUB_FAKE)
@@ -34,7 +39,8 @@ export function openGitHub(env = process.env) {
 
 // The file holds { releases, canvasReleases, canvasIndexCopy, repositories:
 // { 'owner/name': { private, archived, releases } }, issues, pulls, branches,
-// checkRuns, dispatches }; every key but releases may be left out.
+// checkRuns, dispatches, pullsRefused }; every key but releases may be left
+// out. pullsRefused: true refuses pull requests the way such a GitHub does.
 function fakeGitHub(path) {
   const read = async () => JSON.parse(await readFile(path, 'utf8'))
   const write = state => writeFile(path, `${JSON.stringify(state, null, 2)}\n`)
@@ -101,6 +107,7 @@ function fakeGitHub(path) {
       return pull && { number: pull.number, title: pull.title, body: pull.body }
     },
     async createPull({ title, body, head, base }) {
+      if ((await read()).pullsRefused) throw new PullsNotAllowed('GitHub Actions is not permitted to create or approve pull requests.')
       return change(state => {
         const created = { number: nextNumber(state), title, body, head, base, state: 'open' }
         state.pulls = [...(state.pulls ?? []), created]
@@ -241,10 +248,8 @@ function apiGitHub(api, token) {
       try {
         return { number: (await send(`${repo}/pulls`, 'POST', { title, body, head, base })).number }
       } catch (error) {
-        const hint = /not permitted to create or approve pull requests/.test(error.message)
-          ? '; allow it under Settings → Actions → General → Workflow permissions, "Allow GitHub Actions to create and approve pull requests"'
-          : ''
-        throw new Error(`${error.message}${hint}`)
+        if (!NOT_ALLOWED.test(error.message)) throw error
+        throw new PullsNotAllowed(error.message)
       }
     },
     async updatePull(number, fields) {
