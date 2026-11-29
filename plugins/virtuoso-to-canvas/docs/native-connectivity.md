@@ -50,3 +50,19 @@ For example, suppose pin `1` of each resistor in this array is already connected
 - A `junction` point takes `id`, `at` and `nets`. Two or more distinct net IDs define a bus junction. Wires can select a slice or change lane order using an explicit `nets` list. Both endpoints must expose every selected net. Optional `bends` are ordered Canvas coordinate pairs.
 
 Every participating net needs an existing electrical anchor. The command retains the original device and wire geometry and adds the points and routes in the plan. It checks connectivity only. Source drawing fidelity and model availability require their own checks. [Plan schema](../schemas/NativeConnectivityPlan.schema.json)
+
+## Bind a converted child Cell
+
+Use `bind-child` when an external symbol in a parent schematic has a separately converted implementation. Both input files must be schema 87 Projects. The command adds the child's reachable Cell hierarchy and component definitions, then links every caller of the selected external definitions to one native hierarchical block.
+
+```sh
+node dist/packages/cli/src/main.js bind-child parent.icproj.json \
+  --child leaf.icproj.json --settings binding.json --out assembled \
+  --canvas-mcp /tools/canvas/analog-canvas-mcp-server.tgz
+```
+
+In `binding.json`, `{"version":1,"instanceIds":["load-instance-id"]}` selects an external definition through a caller in the parent top Cell. Set `parentDocumentId` to select callers in another Cell. Alternatively, list `externalDefinitionIds`. Each selected definition is replaced at every use, including unplaced array members. A converter can assign distinct external definition IDs to separate occurrences of a source master; select each of those IDs to share the child across all of them.
+
+The child must declare the same case-sensitive scalar pin names, directions and formal parameters. Its port order controls its generated subcircuit call. Canvas uses the declared box layout where available and otherwise generates its native Cell box. Conflicting layouts, component definitions and Cell names or IDs produce errors. Project-owned model sources are retained. Conflicting model implementations and sources that redeclare an imported Cell are rejected. Child simulation setups and copied schematic source files need separate handling. The parent and child input files remain available independently.
+
+Binding gives each subcircuit caller an `X` Reference. For example, `I42` becomes `X42`. The report records the old and new References. A case-insensitive collision requires distinct source References. An existing parent experiment that uses a renamed Reference in a probe path or simulator text must be migrated first. The command reopens the output with the pinned local MCP and compares every Cell's formal interface, scalar net names and complete endpoint lists. It generates both SPICE and Spectre netlists. New export errors stop the binding. Existing source-model errors are reported with their original diagnostics and a warning status. Set `requireReadyNetlist: true` to require both exports to be ready. `report.json` lists the bound caller IDs and any moved pin landings and anchored bus junctions. The SDK exports `bindChildProject(parent, child, binding, canvas)`. [Binding schema](../schemas/HierarchyBinding.schema.json)

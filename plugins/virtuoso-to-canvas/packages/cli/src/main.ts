@@ -37,6 +37,7 @@ import {
   convertDesign,
   convertNativeConnectivity,
   convertNativeSnapshot,
+  bindChildProject,
   defaultPresentation,
 } from "../../virtuoso-import/adapter/index.js";
 import { checkWithCanvas } from "../../virtuoso-import/adapter/canvas-check.js";
@@ -230,6 +231,7 @@ const help = `Offline Virtuoso to Analog Canvas converter (no Bridge or LLM)
   convert SNAPSHOT --out DIRECTORY [--project-file NAME.icproj.json] [--flat] [--replace] [--config FILE] [--mappings FILE] [--scale NUMBER|auto] [--bus-mode reject|bundled] [--disabled-instances keep|omit] [--isolated-ports keep|omit] [--unmapped-devices generic-box|error] [--canvas-mcp PATH]
   check PROJECT.icproj.json --out NEW_DIRECTORY [--report REPORT.json] [--canvas-mcp PATH]
   native-connectivity PROJECT.icproj.json --settings PLAN.json --out NEW_DIRECTORY [--canvas-mcp PATH]
+  bind-child PARENT.icproj.json --child CHILD.icproj.json --settings BINDING.json --out NEW_DIRECTORY [--canvas-mcp PATH]
   native-evidence SNAPSHOT --out NEW_DIRECTORY
   native-convert SNAPSHOT --out NEW_DIRECTORY [--mappings FILE] [--scale NUMBER|auto] [--canvas-mcp PATH]
   config [FILE]
@@ -282,6 +284,7 @@ const allowed: Record<string, string[]> = {
   check: ["out", "report", "canvas-mcp"],
   "native-connectivity": ["settings", "out", "canvas-mcp"],
   "native-evidence": ["out"],
+  "bind-child": ["child","settings","out","canvas-mcp"],
   "native-convert": ["out","mappings","scale","canvas-mcp"],
   catalog: [],
   defaults: [],
@@ -374,6 +377,17 @@ async function main() {
       return;
     }
     if (!input) throw new BackendError("ARGUMENT_ERROR", "Input path required");
+    if (command === "bind-child") {
+      if (!canvas) throw new BackendError("CANVAS_MCP_REQUIRED", "bind-child needs a local Canvas MCP");
+      const out=required("out");
+      const result=await bindChildProject(await json(input),await json(required("child")),await json(required("settings")),canvas);
+      await bundle(out,{"project.icproj.json":encode(result.project),"report.json":encode(result.report)});
+      const {linkedInstances,verifiedCells,verifiedNets,referenceChanges,netlists,movedPinLandings}=result.report;
+      const status=movedPinLandings.length||netlists.some(n=>n.status!=="ready")?"success_with_warnings":"success";
+      process.stdout.write(encode({ok:true,status,output:path.resolve(out),result:{linkedInstances,verifiedCells,verifiedNets,
+        renamedReferences:referenceChanges.length,movedPins:movedPinLandings.length,netlists:netlists.map(n=>({format:n.format,status:n.status}))}}));
+      return;
+    }
     if (command === "native-evidence") {
       const out = required("out"), result = readNativeConnectivity(await json(input));
       await bundle(out, { "members.json": encode(result) });

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "instanceIds": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "externalDefinitionIds": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "parentDocumentId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "requireReadyNetlist": {
+      "default": false,
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "version",
+    "instanceIds",
+    "externalDefinitionIds",
+    "requireReadyNetlist"
+  ],
+  "additionalProperties": false
+}
