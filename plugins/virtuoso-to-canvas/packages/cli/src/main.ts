@@ -228,12 +228,12 @@ async function publishIntoDirectory(destination: string, projectFile: string, fi
 const help = `Offline Virtuoso to Analog Canvas converter (no Bridge or LLM)
   prepare SNAPSHOT --out NEW_DIRECTORY [--mappings FILE]
   save-mappings SNAPSHOT --settings FILE [--mappings FILE] [--dry-run] [--replace]
-  convert SNAPSHOT --out DIRECTORY [--project-file NAME.icproj.json] [--flat] [--replace] [--config FILE] [--mappings FILE] [--scale NUMBER|auto] [--bus-mode reject|bundled] [--disabled-instances keep|omit] [--isolated-ports keep|omit] [--unmapped-devices generic-box|error] [--canvas-mcp PATH]
+  convert SNAPSHOT --out DIRECTORY [--project-file NAME.icproj.json] [--flat] [--replace] [--config FILE] [--mappings FILE] [--scale NUMBER|auto] [--bus-mode reject|bundled] [--disabled-instances keep|omit] [--isolated-ports keep|omit] [--unmapped-devices generic-box|error] [--model-library FILE] [--canvas-mcp PATH]
   check PROJECT.icproj.json --out NEW_DIRECTORY [--report REPORT.json] [--canvas-mcp PATH]
   native-connectivity PROJECT.icproj.json --settings PLAN.json --out NEW_DIRECTORY [--canvas-mcp PATH]
   bind-child PARENT.icproj.json --child CHILD.icproj.json --settings BINDING.json --out NEW_DIRECTORY [--canvas-mcp PATH]
   native-evidence SNAPSHOT --out NEW_DIRECTORY
-  native-convert SNAPSHOT --out NEW_DIRECTORY [--mappings FILE] [--config FILE] [--scale NUMBER|auto] [--canvas-mcp PATH]
+  native-convert SNAPSHOT --out NEW_DIRECTORY [--mappings FILE] [--config FILE] [--scale NUMBER|auto] [--model-library FILE] [--canvas-mcp PATH]
   config [FILE]
 Default personal files: INSTALLATION/personal/config.json and personal/mappings.json.
 Canvas check: convert and check open the result with a Canvas MCP in local mode (--canvas-mcp, else CANVAS_MCP;
@@ -269,6 +269,7 @@ const allowed: Record<string, string[]> = {
     "presentation",
     "allow-label-overlap",
     "allow-symbol-overlap",
+    "model-library",
     "scale",
     "bus-mode",
     "disabled-instances",
@@ -285,7 +286,7 @@ const allowed: Record<string, string[]> = {
   "native-connectivity": ["settings", "out", "canvas-mcp"],
   "native-evidence": ["out"],
   "bind-child": ["child","settings","out","canvas-mcp"],
-  "native-convert": ["out","mappings","scale","config","canvas-mcp"],
+  "native-convert": ["out","mappings","scale","config","canvas-mcp","model-library"],
   catalog: [],
   defaults: [],
   config: [],
@@ -430,10 +431,11 @@ async function main() {
         catalog,await readPersonal(mappingPath,typeof flags.mappings!=="string")).settings;
       const scale = flags.scale === "auto" ? "auto" : typeof flags.scale === "string" ? Number(flags.scale) : undefined;
       const config=await readUserConfig(typeof flags.config==="string"?flags.config:path.join(runtime.root,"personal/config.json"),typeof flags.config!=="string");
-      const result=await convertNativeSnapshot(data,table,{...options,runtime,canvas,scale:scale??config.conversion.scale,presentation:config.presentation});
+      const result=await convertNativeSnapshot(data,table,{...options,runtime,canvas,scale:scale??config.conversion.scale,presentation:config.presentation,
+        modelLibrary:typeof flags["model-library"]==="string"?await json(flags["model-library"]):undefined});
       await bundle(out,{"project.icproj.json":encode(result.project),"report.json":encode(result.report)});
       const {verifiedNets,verifiedDeviceEndpoints,verifiedPortMembers,arrays,wires,sourceDrawingShapesOmitted}=result.report;
-      process.stdout.write(encode({ok:true,status:sourceDrawingShapesOmitted.length?"success_with_warnings":"success",output:path.resolve(out),
+      process.stdout.write(encode({ok:true,status:sourceDrawingShapesOmitted.length || result.report.modelBindings.some(d=>!d.implementation) || (result.report.modelCheck && result.report.modelCheck.status!=="ready") ?"success_with_warnings":"success",output:path.resolve(out),
         result:{verifiedNets,verifiedDeviceEndpoints,verifiedPortMembers,arrays,wires,omittedSourceShapes:sourceDrawingShapesOmitted.length}}));
       return;
     }
@@ -593,6 +595,7 @@ async function main() {
         if(failureContext.debug)failureContext.files['mappings.json']=encode(mappingInput);
       }
       const result = await convertDesign(data, mappingInput, {
+        modelLibrary:typeof flags["model-library"]==="string"?await json(flags["model-library"]):undefined,
         ...options,
         runtime,
         presentation,

@@ -1,4 +1,5 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {mergeCellSources,rebindSourceIdentity} from "./source-evidence.js";
 import path from "node:path";
 import os from "node:os";
 import {
@@ -580,13 +581,7 @@ export async function bindChildProject(
     if (!allowed.has(key) && v !== null && !(Array.isArray(v) && !v.length))
       invalid("Child project-level resource needs an explicit import: " + key);
   }
-  const src = z
-    .looseObject({ entry: z.null(), files: z.array(z.unknown()).length(0) })
-    .safeParse(child.source);
-  if (!src.success)
-    invalid(
-      "Import the child's source files or model resources explicitly before binding",
-    );
+  parent.source=mergeCellSources(parent.source,child.source,child.documents.map(c=>c.id));
   const sources = modelSources(
     parent.modelSources ?? [],
     child.modelSources ?? [],
@@ -733,18 +728,24 @@ export async function bindChildProject(
     (d) => d.id,
     "external definition",
   );
-  for (const c of parent.documents)
+  for (const c of parent.documents) {
+    const changes=new Map<string,{before:unknown;after:unknown}>();
     for (const i of c.instances)
       if (uses.get(c.id)?.has(i.id)) {
+        const before={...i};
         delete i.variant;
         i.type = definition.symbol.id;
         i.target = { kind: "subcircuit", childDocumentId: root.id };
+        changes.set(i.id,{before,after:i});
       }
+    if(changes.size)parent.source=rebindSourceIdentity(parent.source,c.id,changes,parent.externalSubcircuitDefinitions);
+  }
 
   parent.documents.push(...child.documents);
   const count = [...uses.values()].reduce((n, v) => n + v.size, 0);
   const saved = await local(canvas, parent, [], true);
   const reopened = expanded(saved.project);
+  if(!same(parent.source,reopened.source))invalid("Canvas changed retained Cell source evidence");
   for (const c of reopened.documents) {
     if (!same(interfaces.get(c.id), cellPortTuples(c)))
       invalid("Cell Pin declarations changed in " + c.name);

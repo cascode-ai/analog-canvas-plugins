@@ -4,6 +4,8 @@ import os from "node:os";
 import { spawn } from "node:child_process";
 import {createGenericBoxes} from './generic-box.js';
 import {estimateSourceScale} from "./source-scale.js";
+import {recordCellSource} from "./source-evidence.js";
+import {externalModelBindings} from "./model-library.js";
 import {captureMappedGates, type CapturedComponent} from './native-gates.js';
 import {nativeGates} from '../core/gate-interface.js';
 import {assessFidelity} from './fidelity.js';
@@ -36,6 +38,7 @@ export interface CanvasProject {
   schemaVersion: number;
   componentDefinitions?: Array<{symbol:{id:string}}>;
   documents: Array<{
+    id: string;
     instances: Array<{id: string; symbolId: string; reference?: string}>;
     nets: Array<{id: string; terminals: Array<{instanceId: string; pinName: string}>}>;
     netlist?: {terminals: Array<{name: string; interfaceInstanceIds: string[]}>};
@@ -223,6 +226,7 @@ export async function convertDesign(
   options: OperationOptions & {
     runtime: Runtime;
     presentation?: unknown;
+    modelLibrary?: unknown;
     allowLabelOverlap?: boolean;
     allowSymbolOverlap?: boolean;
     scale?: number | "auto";
@@ -402,14 +406,24 @@ export async function convertDesign(
       });
     }
     const rawReport = await readJson("result.icproj.report.json");
+    if(options.modelLibrary!==undefined) {
+      if(!options.canvas) throw new BackendError("CANVAS_MCP_REQUIRED","A local Canvas MCP must validate the supplied model library");
+    }
     validateConversion(snapshot, written, rawReport, mappings);
+    const sourceInstances = new Map(source.instances.map(i=>[i.id,i]));
+    const bindings = rawReport.placements.map((p:{sourceId:string;targetId:string})=>{
+      const instance=sourceInstances.get(p.sourceId)!;
+      return {instanceId:p.targetId, sourceInstanceId:instance.id, memberName:instance.name,
+        pinMap:mappings.get(instance.id)!.pins};
+    });
+    recordCellSource(written,written.documents[0]!.id,source,bindings,written.documents[0]!.instances);
     rawReport.retainedNetEndpoints = written.documents[0]!.nets.map(({id, terminals}) => ({id, terminals}));
     let validation: Record<string, unknown> = await readJson("result.validation.json"), svg: string | null = null;
     let check: CanvasCheck | undefined;
     if (options.canvas) {
       options.onProgress?.({ stage: "canvas-check", completed: 0, total: 1 });
       try {
-        check = await checkWithCanvas(written, rawReport, options.canvas);
+        check = await checkWithCanvas(written, rawReport, options.canvas,options.modelLibrary);
       } catch (error) {
         if (error instanceof BackendError && error.code === "VALIDATION_FAILED") {
           const details = error.details as {process?: unknown; validation?: Record<string, unknown>};
@@ -453,6 +467,7 @@ export async function convertDesign(
         : "success";
     const report = {
       ...rawReport,
+      modelBindings:externalModelBindings(check?.project??written),
       ...(scaleFit ? {scaleFit} : {}),
       warnings,
       resultStatus: status,

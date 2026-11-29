@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { prepareMappings } from "../dist/packages/virtuoso-import/core/index.js";
 import {
   convertDesign,
+  convertNativeSnapshot,
   loadCatalog,
 } from "../dist/packages/virtuoso-import/adapter/index.js";
 import { canvas, root, withCanvas } from "./canvas.mjs";
@@ -382,4 +383,42 @@ test("all eight gate targets reopen with their signal and supply contacts at the
       target,
     );
   }
+});
+
+const library = { language:"spice",entry:"cells.spi",files:[{path:"cells.spi",
+  text:".subckt BUF_MODEL RESULT POWER INPUT RETURN\nR1 RESULT INPUT 1k\n.ends BUF_MODEL\n"}],subcircuits:["BUF_MODEL"] };
+
+test("a gate keeps its original master and explicit CDF implementation after a Canvas round trip",async()=>{
+  const input=circuit();
+  for(const inst of input.instances) inst.simulationInfo.simulators[0].modelName="BUF_MODEL";
+  const result=await convertDesign(input,mapping,{runtime,canvas,modelLibrary:library,allowSymbolOverlap:true,allowLabelOverlap:true});
+  const project=result.canvasProject, def=project.externalSubcircuitDefinitions[0];
+  assert.equal(def.name,"BUF_MODEL");
+  assert.equal(def.implementation.kind,"source");
+  assert.equal(project.modelSources.find(s=>s.id===def.implementation.sourceId).files[0].text,library.files[0].text);
+  const source=JSON.parse(project.source.files[0].content.text);
+  assert.deepEqual(source.snapshot,input);
+  assert.equal(source.instances.length,input.instances.length);
+  assert.equal(source.instances[0].canvasIdentity.externalName,def.name);
+  const [deck]=await withCanvas(project,[{tool:"netlist_code",args:{action:"read",format:"spice"}}]);
+  assert.equal(deck.netlist.status,"ready");
+  assert.match(deck.netlist.text,/R1 RESULT INPUT 1k/i);
+});
+
+test("native conversion rejects a supplied model with reversed positional pins",async()=>{
+  const input=circuit();
+  for(const i of input.instances)i.simulationInfo.simulators[0].modelName="BUF_MODEL";
+  input.nativeConnectivity={version:1,ports:[],
+    instances:input.instances.map(i=>({id:i.id,members:[i.name]})),
+    nets:input.nets.map(n=>({id:n.id,members:[n.name],signalNames:[n.name]})),
+    pins:input.instances.flatMap(i=>i.terminals.map(t=>({instanceId:i.id,pin:t.name,
+      members:[t.name],masterWidth:1,width:1,widthOK:true}))),
+    signals:input.nets.map(n=>({name:n.name,ports:[],pins:n.terminals.map(t=>({instanceId:t.instanceId,pin:t.pinName,offset:0}))}))};
+  const run=modelLibrary=>convertNativeSnapshot(input,mapping,{runtime,canvas,modelLibrary});
+  const good=await run(library);
+  assert.equal(good.report.modelCheck.status,"ready");
+  assert.deepEqual(JSON.parse(good.project.source.files[0].content.text).snapshot,input);
+  const wrong=structuredClone(library);
+  wrong.files[0].text=wrong.files[0].text.replace("RESULT POWER INPUT","INPUT POWER RESULT");
+  await assert.rejects(run(wrong),/interface|terminal order/i);
 });

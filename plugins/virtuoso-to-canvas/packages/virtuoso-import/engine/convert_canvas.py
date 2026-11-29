@@ -338,7 +338,7 @@ def convert(data, config, presentation=None):
                 report.setdefault("sourceUnconnectedBoxPins", []).extend(
                     {"instanceId": identity, "pinName": p} for p in pins if p not in connected)
                 representation = rule.get("catalogSymbolId") or ("source artwork" if rule.get("sourceArtwork") else "generic box")
-                report["warnings"].append(f"{inst['id']}: {representation} preserves external pins only; no internal circuit or simulation model")
+                report["information"].append(f"{inst['id']}: {representation} calls an external subcircuit; see modelBindings for its implementation")
             elif "deviceClass" in rule:
                 target["netlist"]["binding"] = {"kind": "primitive", "deviceClass": rule["deviceClass"]}
             else:

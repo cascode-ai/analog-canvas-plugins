@@ -1,5 +1,15 @@
 # Native buses and instance arrays
 
+Both `convert` and `native-convert` retain the original Cell snapshot in the Project's copied source files. Each mapped occurrence records its Canvas instance ID, original array member, OA master library/cell/view and source-to-electrical-pin mapping. The snapshot includes captured CDF, parameters, symbols and coordinates, including source objects omitted from the drawing. Sharing the Project shares that source data. `bind-child` retains the evidence for each Cell and updates the identity of explicitly rebound callers. Edited Canvas connections and parameters remain authoritative.
+
+A mapped logic symbol calls an external subcircuit. Its name comes from the mapping's `externalName`, then an unambiguous simulator CDF model name, then the OA cell name. To include a real implementation, pass `--model-library FILE` to either conversion with a local Canvas MCP. The UTF-8 JSON file supplies the original library text and the subcircuits to bind. For example:
+
+```json
+{"language":"spice","entry":"cells.spi","files":[{"path":"cells.spi","text":".subckt demo IN OUT\nR1 IN OUT 1k\n.ends demo\n"}],"subcircuits":["demo"]}
+```
+
+Canvas checks the declared interfaces against the library and saves the implementation with the Project. A library supplied separately is necessary when the OA snapshot has only CDF and symbol information. The original foundry libraries are still required to place those masters in Virtuoso and to run their process models.
+
 `VCExportSchematic` and `VCExportCell` capture ordered instance, pin, port and net members from the open OA Cell. The optional `nativeConnectivity` field also records the independent `signal.memInstTerms` and `signal.memTerms` backlinks. If the OA calls are unavailable the exporter appends a warning and retains the original snapshot fields. For an explicitly minimal snapshot call `VCExportSchematic(path cv nil)`.
 
 Run `native-evidence SNAPSHOT --out NEW_DIRECTORY` to produce `members.json`, or call `readNativeConnectivity(snapshot)` in the SDK. Both compare widths, ordered net names, and the complete multiset of forward and reverse terminal memberships. The output gives source instance groups, scalar member names, each pin's signal and each port's signal and direction. A broadcast supply can legitimately appear several times. Arrays with multi-bit master pins need evidence disambiguating the two member dimensions. Older snapshots work with the existing scalar import commands and require a fresh OA export for native member evidence.

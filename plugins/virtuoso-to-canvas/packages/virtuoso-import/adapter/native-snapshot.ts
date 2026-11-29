@@ -2,6 +2,8 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { runLocal, type CanvasMcp } from "../../canvas-local/index.js";
+import {recordCellSource,type SourceBindingRow} from "./source-evidence.js";
+import {bindModelLibrary,verifyModelLibrary,externalModelBindings} from "./model-library.js";
 import {
   Point,
   readNativeConnectivity,
@@ -180,6 +182,7 @@ export async function convertNativeSnapshot(
     canvas: CanvasMcp;
     scale?: number | "auto";
     presentation?: ResolvedUserConfig["presentation"];
+    modelLibrary?:unknown;
   },
 ) {
   const source = validateSnapshot(input),
@@ -317,6 +320,7 @@ export async function convertNativeSnapshot(
     evidence.instances.map((g) => [g.id, g.members]),
   );
   const memberIds = new Map<string, string>();
+  const bindings:SourceBindingRow[]=[];
   const plan: NativePlan = {
     version: 1,
     documentId: doc.id,
@@ -376,6 +380,8 @@ export async function convertNativeSnapshot(
       });
       plan.arrays.push({ id: groupId, prefix, members: expanded });
     } else memberIds.set(members[0]!, part.id);
+    for(const memberName of members) bindings.push({instanceId:memberIds.get(memberName)!,
+      sourceInstanceId:i.id,memberName,pinMap:mappingBySource.get(i.id)!});
     for (const t of i.terminals) {
       const target = mappingBySource.get(i.id)?.[t.name];
       if (!target)
@@ -492,6 +498,8 @@ export async function convertNativeSnapshot(
       mirror: orientation.mirror,
     });
     contacts.set(key(world, ns), point);
+    if(occurrence) bindings.push({instanceId:point,sourceInstanceId:occurrence.id,memberName:occurrence.name,
+      pinMap:Object.fromEntries(occurrence.terminals.map(pin=>[pin.name,"P"]))});
     portGeometry.push({
       sourcePort: t.id,
       orientation,
@@ -552,6 +560,10 @@ export async function convertNativeSnapshot(
     labels: [],
     omitted: [],
   };
+  recordCellSource(project,doc.id,source,bindings,[
+    ...doc.instances,...plan.points.filter(p=>p.kind==="port").map(p=>({id:p.id,type:"port"}))
+  ]);
+  if(options.modelLibrary!==undefined)bindModelLibrary(project,options.modelLibrary);
   const result = await convertNativeConnectivity(
     project,
     plan,
@@ -559,6 +571,7 @@ export async function convertNativeSnapshot(
     [...netByName.values()],
     {
       inspectInstanceIds: placements.map((p) => p.targetId),
+      modelLibrary:options.modelLibrary,
       decorate(cell, points, pins, outward) {
         drawNativeGeometry(
           {
@@ -578,6 +591,7 @@ export async function convertNativeSnapshot(
       },
     },
   );
+  if(options.modelLibrary!==undefined)verifyModelLibrary(result.project,options.modelLibrary);
   const reopened = result.project.documents.find(
     (d: { id: string }) => d.id === doc.id,
   );
@@ -629,6 +643,7 @@ export async function convertNativeSnapshot(
     project: result.project,
     report: {
       ...result.report,
+      modelBindings:externalModelBindings(result.project),
       verifiedDeviceEndpoints: [...netByName.values()].reduce(
         (n, row) => n + row.terminals.length,
         0,

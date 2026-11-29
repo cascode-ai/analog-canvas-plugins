@@ -133,6 +133,13 @@ test("bind-child mounts one editable Cell for every external caller and preserve
   }
   const p = await canonical(dir, "parent", parent),
     c = await canonical(dir, "child", child);
+  const {recordCellSource}=await import("../dist/packages/virtuoso-import/adapter/source-evidence.js");
+  const {fixture}=await import("./fixture.mjs");
+  for(const [input,id] of [[p,"Xfirst"],[c,"RLoad"]]){
+    const saved=structuredClone(input.project),doc=saved.documents[0],snapshot=fixture();
+    recordCellSource(saved,doc.id,snapshot,[{instanceId:id,sourceInstanceId:"R1",memberName:"R1",pinMap:{PLUS:"A",MINUS:"B"}}],doc.instances);
+    await fs.writeFile(input.file,JSON.stringify(saved));
+  }
   const settings = path.join(dir, "binding.json"),
     out = path.join(dir, "bound");
   await fs.writeFile(
@@ -166,6 +173,9 @@ test("bind-child mounts one editable Cell for every external caller and preserve
   );
   assert.equal(project.documents.length, 2);
   const [caller, sub] = project.documents;
+  const evidence=project.source.files.map(f=>JSON.parse(f.content.text));
+  assert.deepEqual(evidence.map(f=>f.documentId).sort(),[caller.id,sub.id].sort());
+  assert.equal(evidence.find(f=>f.documentId===caller.id).instances[0].canvasIdentity.target.childDocumentId,sub.id);
   for (const id of ["Xfirst", "Xsecond"]) {
     const i = caller.instances.find((i) => i.id === id);
     const target = i.target ?? project.defaults.instancesByType[i.type].target;

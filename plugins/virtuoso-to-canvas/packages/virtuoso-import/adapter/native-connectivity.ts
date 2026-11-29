@@ -1,3 +1,4 @@
+import {libraryFormat,checkModelExport} from "./model-library.js";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -419,6 +420,7 @@ export async function convertNativeConnectivity(
   canvas: CanvasMcp,
   expectedScalarNets?: ReadNet[],
   geometry?: {
+    modelLibrary?:unknown;
     inspectInstanceIds: string[];
     decorate: (
       doc: NativeCell,
@@ -546,6 +548,12 @@ export async function convertNativeConnectivity(
     const bytes = await readFile(out);
     await writeFile(file, bytes);
     const after = await inspect();
+    let modelCheck;
+    if(geometry?.modelLibrary!==undefined){
+      const [reply]=await runLocal(canvas,work,[{tool:"netlist_code",args:{action:"read",format:libraryFormat(geometry.modelLibrary),documentId:doc.id}}]);
+      if(!reply?.ok)invalid("Canvas could not export the model library netlist");
+      modelCheck=checkModelExport(z.looseObject({netlist:z.unknown()}).parse(reply.value).netlist);
+    }
     for (const [i, n] of before.entries()) {
       const expected = [...n.terminals, ...(added.get(n.id) ?? [])]
         .map((t) => stable(t))
@@ -562,6 +570,7 @@ export async function convertNativeConnectivity(
       project: JSON.parse(bytes.toString("utf8")),
       report: {
         canvasMcp: canvas.version,
+        ...(modelCheck?{modelCheck}:{}),
         verifiedNets: before.length,
         sourceTerminals: before.reduce((sum, n) => sum + n.terminals.length, 0),
         arrays: plan.arrays.length,

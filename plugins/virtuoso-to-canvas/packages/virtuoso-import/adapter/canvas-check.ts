@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { CanvasRefusedError, runLocal, type CanvasMcp, type LocalResult } from "../../canvas-local/index.js";
 import { BackendError } from "../core/index.js";
+import {bindModelLibrary,verifyModelLibrary,libraryFormat,checkModelExport} from "./model-library.js";
 
 export interface CanvasCheck {
   /** The Project as Canvas exports it, at its current file version. */
@@ -72,7 +73,7 @@ function classify(diagnostics: Diagnostic[], project: any, report: ConversionRep
   };
 }
 
-export async function checkWithCanvas(project: any, report: ConversionReport, mcp: CanvasMcp): Promise<CanvasCheck> {
+export async function checkWithCanvas(project: any, report: ConversionReport, mcp: CanvasMcp, modelLibrary?:unknown): Promise<CanvasCheck> {
   const workspace = await mkdtemp(path.join(os.tmpdir(), "virtuoso-to-canvas-check-"));
   try {
     await writeFile(path.join(workspace, "project.icproj.json"), JSON.stringify(project));
@@ -83,12 +84,19 @@ export async function checkWithCanvas(project: any, report: ConversionReport, mc
       ...(instanceIds.length ? [{ tool: "apply_actions", args: { actions: [{ kind: "arrange-labels", instanceIds, includeManual: true }] } }] : []),
       { tool: "verify", args: {} },
       { tool: "inspect", args: { target: { kind: "diagnostics" } } },
-      { tool: "netlist_code", args: { action: "read" } },
+      { tool: "netlist_code", args: { action: "read", ...(modelLibrary!==undefined?{format:libraryFormat(modelLibrary)}:{}) } },
       { tool: "render", args: {} },
       { tool: "export_file", args: { artifact: "project", outputPath: exported } },
     ];
     let results: LocalResult[];
     try {
+      if(modelLibrary!==undefined){
+        const [upgraded]=await runLocal(mcp,workspace,[{tool:"export_file",args:{artifact:"project",outputPath:exported}}]);
+        expectOk(upgraded!);
+        const portable=JSON.parse(await readFile(exported,"utf8"));
+        bindModelLibrary(portable,modelLibrary);
+        await writeFile(path.join(workspace,"project.icproj.json"),JSON.stringify(portable));
+      }
       results = await runLocal(mcp, workspace, calls);
     } catch (error) {
       if (!(error instanceof CanvasRefusedError)) throw error;
@@ -101,12 +109,14 @@ export async function checkWithCanvas(project: any, report: ConversionReport, mc
     const verified = byTool("verify");
     const diagnostics: Diagnostic[] = byTool("inspect").items ?? [];
     const netlist = byTool("netlist_code").netlist;
+    if(modelLibrary!==undefined)checkModelExport(netlist);
     const rendered = results.find((r) => r.tool === "render")!;
     expectOk(rendered);
     const svg = rendered.content.find((block) => block.mimeType === "image/svg+xml");
     if (!svg?.data) throw new BackendError("CANVAS_CHECK_FAILED", "Canvas render returned no SVG");
     byTool("export_file");
     const checked = JSON.parse(await readFile(exported, "utf8"));
+    if(modelLibrary!==undefined)verifyModelLibrary(checked,modelLibrary);
     const nets = report.retainedNetEndpoints ?? [];
     if (report.retainedNetEndpoints) {
       const actualIds = (checked.documents[0].nets ?? []).map((n: {id:string}) => n.id).sort();
