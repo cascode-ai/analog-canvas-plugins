@@ -4,6 +4,7 @@ import os from "node:os";
 import { spawn } from "node:child_process";
 import {createGenericBoxes} from './generic-box.js';
 import {assessFidelity} from './fidelity.js';
+import {describeShapes} from './source-symbol.js';
 import {checkWithCanvas, type CanvasCheck} from './canvas-check.js';
 import type {CanvasMcp} from '../../canvas-local/index.js';
 import {
@@ -364,6 +365,16 @@ export async function convertDesign(
       JSON.parse(await readFile(path.join(dir, name), "utf8"));
     const written: CanvasProject = await readJson("result.icproj.json");
     const sourceSymbols=Object.keys(boxes.instances).filter(id => boxes.instances[id]!.sourceArtwork);
+    const sourceMasters=new Map(source.symbols.map(s => [s.id,s]));
+    const representations=source.instances.flatMap(instance => {
+      const mapped=mappings.get(instance.id);
+      if (!mapped) return [];
+      const box=boxes.instances[instance.id];
+      return [{instanceId:instance.id, sourceSymbolId:instance.symbolId, targetSymbolId:mapped.symbol,
+        kind:box ? (box.sourceArtwork ? 'source-symbol' : 'generic-box') : 'native',
+        reason:box?.reason ?? 'mapped-native',
+        shapes:box?.shapes ?? describeShapes(sourceMasters.get(instance.symbolId)!,'mapped-native')}];
+    });
     if (sourceSymbols.length) {
       const builtins: Array<{symbol:{id:string}}> = JSON.parse(await readFile(
         path.join(options.runtime.root,'packages/virtuoso-import/engine/canvas-components.json'),'utf8'));
@@ -444,6 +455,7 @@ export async function convertDesign(
           netlist: check?.validation.netlist.status ?? 'not-run',
           bitConnectivity: snapshot.nets.some(n => Number(n.numBits)>1) ? 'not-verified' : 'scalar',
         }),
+      representations,
       simplification: projection?.report ?? { simplified: false },
     };
     validateConversion(snapshot, written, report, mappings);

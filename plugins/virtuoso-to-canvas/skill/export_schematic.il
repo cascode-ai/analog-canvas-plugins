@@ -138,6 +138,7 @@ procedure(VCExportSchematic(path @optional selectedCellView)
             list("direction" it~>term~>direction) list("pins" VCPins(it~>term inst~>transform))))))))) instances)
       index=0
       symbols=cons(VCObject(list(list("id" symbolId)
+        list("containsNestedGraphics" if(inst~>master~>instances || inst~>master~>mosaics then t else 'aaFalse))
         list("bbox" VCValue(inst~>master~>bBox))
         list("shapes" VCArray(foreach(mapcar fig inst~>master~>shapes
           index=index+1

@@ -53,6 +53,8 @@
 - 显式 `{"symbol":"generic-box"}` 总是使用通用方框。方框依据原引脚坐标推断边与排列。错误的显式规则会报错。源符号和方框均表示最多 128 个外部引脚，内部电路和仿真模型需另行提供。
 - 原图本来悬空的方框引脚仍保留，未连接警告记录在 `validation.sourceUnconnectedBoxPins` 中，不阻止导出；不会自动添加“故意不连接”标记。其他 ERC 错误继续阻止导出。
 
+`report.json` 的 `representations` 按保留的源实例列出 `instanceId`、原快照中的 `sourceSymbolId`、目标 `targetSymbolId`、表示方式 `kind` 和选择原因 `reason`。每个源图元的 `shapes` 条目给出 ID、层、类型、保留或省略及原因。源符号保留单层器件轮廓，文字和非器件层图元单独记录为省略。器件层出现不支持的轮廓、带宽线条、未展开嵌套图形或无法验证的变换时，该实例整体使用方框。`sourceSymbols` 和 `genericBoxes` 分别列出使用两种表示的源实例 ID。
+
 ## 保存、修改与复用
 
 ```bash

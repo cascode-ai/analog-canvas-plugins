@@ -79,6 +79,8 @@ export function validateSnapshot(input: unknown): Snapshot {
   const nets = new Set(snapshot.nets.map((n) => n.id)),
     symbols = new Set(snapshot.symbols.map((s) => s.id));
   const expected: string[] = [];
+  for (const symbol of snapshot.symbols)
+    checkUnique(symbol.terminals.map(t => t.name), `terminal on source symbol ${symbol.id}`);
   for (const i of snapshot.instances) {
     if (!symbols.has(i.symbolId))
       throw new BackendError(

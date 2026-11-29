@@ -336,6 +336,9 @@ export function projectMappings(
     const symbol = structuredClone(
       source.symbols.find((s) => s.id === inst.symbolId)!,
     );
+    // Earlier v1 exporters recorded the same per-master fact only as a warning.
+    if (source.warnings.includes(`Symbol ${symbol.id} contains nested instances/mosaics not exported`))
+      symbol.containsNestedGraphics = true;
     symbol.id = `projected:${inst.id}`;
     symbol.terminals = symbol.terminals.filter((t) => !omit.has(t.name));
     inst.symbolId = symbol.id;

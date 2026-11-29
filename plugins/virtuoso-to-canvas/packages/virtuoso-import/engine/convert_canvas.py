@@ -250,21 +250,29 @@ def convert(data, config, presentation=None):
             fit_pins = [p for p in source_pins if p != "B"] or fit_pins
         # Match named terminal directions and centroid over all eight orientations.
         candidates = []
+        transform_data = inst.get("transform")
+        orientation_name = inst.get("orientation")
+        if not isinstance(orientation_name, str):
+            orientation_name = transform_data[1] if isinstance(transform_data, list) and len(transform_data) > 1 and isinstance(transform_data[1], str) else None
+        source_orientation = {"R0": (0, "none"), "R90": (270, "none"),
+            "R180": (180, "none"), "R270": (90, "none"),
+            "MX": (180, "x"), "MY": (0, "x"),
+            "MXR90": (90, "x"), "MYR90": (270, "x")}.get(orientation_name)
         if not fit_pins:
-            candidates.append((0, 0, "none", transform(inst["position"])))
+            rotation, mirror = source_orientation or (0, "none")
+            candidates.append((0, rotation, mirror, transform(inst["position"])))
         for rotation in (0, 90, 180, 270):
             for mirror in ("none", "x"):
                 # Boxes retain master geometry; do not infer mirror from collinear pins.
-                source_orientation = {"R0": (0, "none"), "R90": (270, "none"),
-                    "R180": (180, "none"), "R270": (90, "none"),
-                    "MX": (180, "x"), "MY": (0, "x"),
-                    "MXR90": (90, "x"), "MYR90": (270, "x")}.get(inst.get("orientation"))
                 if "externalDefinitionId" in rule and source_orientation and (rotation, mirror) != source_orientation:
                     continue
                 if not fit_pins:
                     continue
                 offsets = [orient(pins[p], rotation, mirror) for p in fit_pins]
-                origin = tuple(snap(sum(source_pins[p][axis] - q[axis] for p, q in zip(fit_pins, offsets)) / len(fit_pins)) for axis in (0, 1))
+                if rule.get("sourceArtwork"):
+                    origin = transform(inst["position"])
+                else:
+                    origin = tuple(snap(sum(source_pins[p][axis] - q[axis] for p, q in zip(fit_pins, offsets)) / len(fit_pins)) for axis in (0, 1))
                 error = sum((origin[a] + q[a] - source_pins[p][a]) ** 2 for p, q in zip(fit_pins, offsets) for a in (0, 1))
                 candidates.append((error, rotation, mirror, origin))
         fit_error, rotation, mirror, origin = min(candidates)

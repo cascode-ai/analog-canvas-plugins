@@ -1,5 +1,5 @@
 import {digest, type Snapshot, type Mapping} from '../core/index.js';
-import {boxArtwork, sourceArtwork} from './source-symbol.js';
+import {boxArtwork, describeShapes, sourceArtwork} from './source-symbol.js';
 
 type Side = 'west'|'east'|'north'|'south';
 export interface ExternalSubcircuitDefinition {
@@ -49,16 +49,17 @@ function artworkSide(shapes: unknown, p: [number,number]) {
   if (!Array.isArray(shapes)) return undefined;
   const near=(a:number[],b:number[])=>Math.hypot(a[0]!-b[0]!,a[1]!-b[1]!)<1e-6;
   for (const shape of shapes) {
-    if (shape.layer!=='device' || !Array.isArray(shape.points)) continue;
+    if (shape?.layer!=='device' || !Array.isArray(shape.points)) continue;
     const points=shape.points as number[][];
     for (const [end,other] of [[points[0],points[1]],[points.at(-1),points.at(-2)]]) {
-      if (!end || !other || !near(end,p)) continue;
+      if (!Array.isArray(end) || !Array.isArray(other) || !near(end,p)) continue;
       const dx=end[0]!-other[0]!,dy=end[1]!-other[1]!;
       if (Math.abs(dx)>1e-6 && Math.abs(dy)<1e-6) return dx>0?'east':'west';
       if (Math.abs(dy)>1e-6 && Math.abs(dx)<1e-6) return dy>0?'north':'south';
     }
   }
-  const bodies=shapes.filter(s=>s.layer==='device' && s.type==='rect' && Array.isArray(s.bbox));
+  const bodies=shapes.filter(s=>s?.layer==='device' && s.type==='rect' &&
+    Array.isArray(s.bbox) && s.bbox.length===2 && s.bbox.every((p:unknown)=>Array.isArray(p) && p.length===2 && p.every(Number.isFinite)));
   bodies.sort((a,b)=>(b.bbox[1][0]-b.bbox[0][0])*(b.bbox[1][1]-b.bbox[0][1])-(a.bbox[1][0]-a.bbox[0][0])*(a.bbox[1][1]-a.bbox[0][1]));
   const b=bodies[0]?.bbox;
   if (!b) return undefined;
@@ -68,9 +69,10 @@ function artworkSide(shapes: unknown, p: [number,number]) {
 
 export function createGenericBoxes(snapshot: Snapshot, mappings: Map<string,Mapping>, scale: number, unmappedInstances?: ReadonlySet<string>) {
   const definitions: ExternalSubcircuitDefinition[] = [];
-  const instances: Record<string,{definitionId:string; label:string; sourceArtwork:boolean}> = {};
+  const instances: Record<string,{definitionId:string; label:string; sourceArtwork:boolean; reason:string;
+    shapes:ReturnType<typeof describeShapes>}> = {};
   const symbols:Record<string,BlockSymbol> = {};
-  const components:ReturnType<typeof boxArtwork>[] = [];
+  const components:Array<ReturnType<typeof boxArtwork> | NonNullable<ReturnType<typeof sourceArtwork>['component']>> = [];
   for (const inst of snapshot.instances) {
     const mapping=mappings.get(inst.id)!;
     if (mapping.symbol !== 'generic-box') continue;
@@ -111,12 +113,13 @@ export function createGenericBoxes(snapshot: Snapshot, mappings: Map<string,Mapp
       formalParameters:[],interfaceStatus:'declared',presentation:{minimumBodySize:{width,height},pinPlacements}};
     definitions.push(definition);
     const box=blockSymbol(definition);
-    const artwork=unmappedInstances?.has(inst.id) ? sourceArtwork(master,scale,definition,box) : undefined;
+    const artwork=unmappedInstances?.has(inst.id) ? sourceArtwork(master,inst,scale,definition,box) : undefined;
     const layout=artwork?.layout ?? box;
     components.push(artwork?.component ?? boxArtwork(definition,box));
     symbols[layout.id]=layout;
     mapping.symbol=layout.id;
-    instances[inst.id]={definitionId,label:inst.cell,sourceArtwork:Boolean(artwork)};
+    instances[inst.id]={definitionId,label:inst.cell,sourceArtwork:Boolean(artwork?.component),
+      reason:artwork?.reason ?? 'explicit-box', shapes:artwork?.shapes ?? describeShapes(master,'explicit-box')};
   }
   return {definitions,instances,symbols,components};
 }
