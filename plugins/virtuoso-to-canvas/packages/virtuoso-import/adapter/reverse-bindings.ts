@@ -241,7 +241,7 @@ export function readReverseBindings(input: unknown, catalog: CatalogPins = []) {
 }
 
 const eda = z.looseObject({
-  schema: z.literal("analog-canvas-eda-source-v1"),
+  schema: z.literal("analog-canvas-eda-source-v2"),
   circuits: z
     .array(
       z.looseObject({
@@ -254,6 +254,9 @@ const eda = z.looseObject({
             kind: id.nullish(),
             sourceTarget: id.nullish(),
             sourceInvocationKind: id.optional(),
+            sourceSubcircuit: z
+              .looseObject({ kind: id, name: id, definitionId: id.optional(), documentId: id.optional() })
+              .optional(),
             nodes: z.array(z.looseObject({ sourcePinName: id, pinName: id })),
             sourceExpandedFrom: z.unknown().optional(),
           }),
@@ -265,10 +268,33 @@ const eda = z.looseObject({
 type BindingReport = ReturnType<typeof readReverseBindings>;
 type Resolved = BindingReport["documents"][number]["resolved"][number];
 
-// Only the device classes defined by eda-source-v1 can yield a Bridge key.
+// The device classes eda-source v2 writes with their class terminals; a
+// subcircuit call is checked against what it calls instead.
 const edaClasses = new Set(["mos", "resistor", "capacitor", "inductor", "voltage-source", "current-source"]);
 type ProjectedDevice = z.infer<typeof eda>["circuits"][number]["instances"][number];
+/** The process-map device canvas-to-virtuoso looks an instance up by. */
+function bridgeDeviceKey(projected: ProjectedDevice) {
+  if (projected.deviceClass === "mos") return projected.kind;
+  if (projected.deviceClass === "subcircuit")
+    return projected.sourceSubcircuit && "subcircuit:" + projected.sourceSubcircuit.name;
+  return projected.deviceClass;
+}
+/** A subcircuit call must still call what the Project's instance calls. */
+function checkProjectedCall(current: Resolved["current"], projected: ProjectedDevice) {
+  const { target, targetName } = current;
+  const called = projected.sourceSubcircuit;
+  if (projected.kind != null || !called) return "projected-device-class-mismatch";
+  const stillCalls =
+    called.kind === "external"
+      ? target?.kind === "external-subcircuit" &&
+        called.definitionId === target.definitionId &&
+        called.name === targetName
+      : called.kind === "cell" && target?.kind === "subcircuit" && called.documentId === target.childDocumentId;
+  if (!stillCalls || projected.sourceTarget !== called.name || projected.sourceInvocationKind !== "subcircuit")
+    return "projected-target-mismatch";
+}
 function checkProjectedDevice(current: Resolved["current"], projected: ProjectedDevice) {
+  if (projected.deviceClass === "subcircuit") return checkProjectedCall(current, projected);
   const { symbolId, target, electrical } = current;
   const symbolPolarity = symbolId === "nmos" || symbolId === "pmos" ? symbolId : undefined;
   const symbolClass = symbolPolarity
@@ -326,7 +352,7 @@ export function checkBridgeDeviceKeys(report: BindingReport, input: unknown) {
     const bound = new Map(doc.resolved.map((i) => [i.instanceId, i]));
     for (const [instanceId, i] of projected) {
       const b = bound.get(instanceId);
-      const deviceKey = i.deviceClass === "mos" ? i.kind : i.deviceClass;
+      const deviceKey = bridgeDeviceKey(i);
       if (!b || !deviceKey || i.sourceExpandedFrom) {
         unresolved.push({
           documentId,

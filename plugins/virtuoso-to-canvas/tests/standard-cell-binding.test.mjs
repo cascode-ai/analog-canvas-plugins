@@ -3,7 +3,11 @@ import assert from "node:assert/strict";
 import { fixture } from "./fixture.mjs";
 import { canvas, root, withCanvas } from "./canvas.mjs";
 import { convertDesign, convertNativeSnapshot } from "../dist/packages/virtuoso-import/adapter/index.js";
-import { readReverseBindings } from "../dist/packages/virtuoso-import/adapter/reverse-bindings.js";
+import { checkBridgeDeviceKeys, readReverseBindings } from "../dist/packages/virtuoso-import/adapter/reverse-bindings.js";
+import { runLocal } from "../dist/packages/canvas-local/index.js";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 
 const runtime = { root };
 const empty = { version: 1, devices: {} };
@@ -144,4 +148,39 @@ test("a box takes the CDF order that lists exactly its pins, else the master's p
   const { project, report } = await convertDesign(input, empty, { runtime });
   assert.deepEqual(declarations(project).INVD1, ["I", "ZN", "VDD", "VSS"]);
   assert.equal(report.representations.find((r) => r.instanceId === "I0").terminalOrderSource, "master");
+});
+
+test("Canvas's eda-source of the converted cells keys each OA master by its subcircuit", async () => {
+  const { canvasProject: project } = await convertDesign(logic(), empty, { runtime, canvas });
+  const workspace = await mkdtemp(path.join(os.tmpdir(), "vtc-eda-source-"));
+  try {
+    await writeFile(path.join(workspace, "project.icproj.json"), JSON.stringify(project));
+    const outputPath = path.join(workspace, "cell.eda-source.json");
+    const [exported] = await runLocal(canvas, workspace, [
+      { tool: "export_file", args: { artifact: "eda-source", documentId: project.topDocumentId, outputPath } },
+    ]);
+    assert.equal(exported.ok, true, JSON.stringify(exported.value));
+    const report = readReverseBindings(project);
+    const keys = checkBridgeDeviceKeys(report, JSON.parse(await readFile(outputPath, "utf8")));
+    assert.equal(keys.deviceKeysCompatible, true, JSON.stringify(keys.unresolved));
+    const source = new Map(report.documents[0].resolved.map((r) => [r.instanceId, r.sourceInstanceId]));
+    const master = (m) => m.library + "/" + m.cell + "/" + m.view;
+    assert.deepEqual(keys.instances.map((i) => [source.get(i.instanceId), i.deviceKey, master(i.master)]).sort(), [
+      ["I0", "subcircuit:INVD1", "stdcells/INVD1/symbol"],
+      ["I1", "subcircuit:INVD1", "stdcells/INVD1/symbol"],
+      ["I2", "subcircuit:DFQD1", "stdcells/DFQD1/symbol"],
+    ]);
+    // Each terminal keeps the OA master's own terminal, so one pin map serves every instance.
+    assert.deepEqual(keys.instances.find((i) => source.get(i.instanceId) === "I2").bridgePins,
+      { D: "D", CP: "CP", Q: "Q", VDD: "VDD", VSS: "VSS" });
+    assert.deepEqual(keys.conflicts, []);
+    // A call of another declaration than the Project instance's keys nothing.
+    const stale = JSON.parse(await readFile(outputPath, "utf8"));
+    stale.circuits[0].instances[0].sourceSubcircuit.definitionId = "box-from-another-export";
+    const refused = checkBridgeDeviceKeys(report, stale);
+    assert.equal(refused.deviceKeysCompatible, false);
+    assert.deepEqual(refused.unresolved.map((u) => u.reason), ["projected-target-mismatch"]);
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
 });

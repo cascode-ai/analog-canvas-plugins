@@ -8,11 +8,11 @@ Download `canvas-to-aether-<version>.zip` and `SHA256SUMS.txt` from the same rel
 
 ```sh
 sha256sum -c SHA256SUMS.txt
-python3 -m zipfile -e canvas-to-aether-0.1.0-rc.1.zip .
+python3 -m zipfile -e canvas-to-aether-0.2.0-rc.1.zip .
 cd canvas-to-aether
 ```
 
-To open a Project directly, use Node.js 24 and a Canvas MCP release advertising `eda-source 1` in its `interfaces.json`. Set `CANVAS_MCP` to its extracted `package/bin/analog-canvas-mcp.mjs` and `ANALOG_CANVAS_HEADLESS` to the matching released headless bundle.
+To open a Project directly, use Node.js 24 and a Canvas MCP release advertising `eda-source 2` in its `interfaces.json`. Set `CANVAS_MCP` to its extracted `package/bin/analog-canvas-mcp.mjs` and `ANALOG_CANVAS_HEADLESS` to the matching released headless bundle.
 
 ## Use with Canvas
 

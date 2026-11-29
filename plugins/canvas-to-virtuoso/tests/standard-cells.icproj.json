@@ -1,0 +1,721 @@
+{
+  "schemaVersion": 87,
+  "id": "project-e11b6bd60ad1aaf6",
+  "name": "resistor_example",
+  "topDocumentId": "document-f61695b4c6a38f90",
+  "defaults": {
+    "instance": {
+      "mirror": "none",
+      "rotation": 0
+    },
+    "instancesByType": {
+      "virtuoso-source-a0d2e3ffadfcb19f61c66f5d": {
+        "parameters": {},
+        "target": {
+          "definitionId": "box-0a8c030d95df677f71f4",
+          "kind": "external-subcircuit"
+        }
+      }
+    },
+    "label": {
+      "alignment": "middle",
+      "locked": false,
+      "rotation": 0
+    },
+    "routeLeg": {
+      "mode": "manual"
+    }
+  },
+  "documents": [
+    {
+      "id": "document-f61695b4c6a38f90",
+      "name": "resistor_example",
+      "netlist": {
+        "formalParameters": [],
+        "name": "resistor_example",
+        "terminals": []
+      },
+      "presentation": {
+        "compactness": "normal",
+        "grid": 10,
+        "styleProfileId": "razavi-textbook-v1"
+      },
+      "instances": [
+        {
+          "type": "virtuoso-source-a0d2e3ffadfcb19f61c66f5d",
+          "name": "I0",
+          "id": "instance-0c8334327dcfbf6b",
+          "coordinate": [
+            300,
+            400
+          ],
+          "labels": [
+            {
+              "alignment": "start",
+              "anchor": {
+                "fallback": [
+                  340,
+                  390
+                ],
+                "offset": [
+                  40,
+                  -10
+                ]
+              },
+              "bind": "name",
+              "id": "label-c1dea2980079e53c",
+              "kind": "instance-label",
+              "order": 0,
+              "visible": true
+            }
+          ]
+        },
+        {
+          "type": "virtuoso-source-a0d2e3ffadfcb19f61c66f5d",
+          "name": "I1",
+          "id": "instance-cc50a08b1b46d4e4",
+          "coordinate": [
+            460,
+            400
+          ],
+          "labels": [
+            {
+              "alignment": "start",
+              "anchor": {
+                "fallback": [
+                  500,
+                  390
+                ],
+                "offset": [
+                  40,
+                  -10
+                ]
+              },
+              "bind": "name",
+              "id": "label-316a4aad0e55c75a",
+              "kind": "instance-label",
+              "order": 1,
+              "visible": true
+            }
+          ]
+        },
+        {
+          "type": "virtuoso-source-034e5491249db2a3ba04a983",
+          "name": "I2",
+          "id": "instance-e8e866634cfb5073",
+          "coordinate": [
+            700,
+            400
+          ],
+          "parameters": {},
+          "target": {
+            "definitionId": "box-75fc5499fac8fa9a66fd",
+            "kind": "external-subcircuit"
+          },
+          "labels": [
+            {
+              "alignment": "start",
+              "anchor": {
+                "fallback": [
+                  744,
+                  390
+                ],
+                "offset": [
+                  44,
+                  -10
+                ]
+              },
+              "bind": "name",
+              "id": "label-ee3801130a114b62",
+              "kind": "instance-label",
+              "order": 2,
+              "visible": true
+            }
+          ]
+        }
+      ],
+      "routes": [],
+      "connections": {
+        "contacts": [],
+        "unrouted": [
+          [
+            {
+              "terminal": [
+                "instance-0c8334327dcfbf6b",
+                "ZN"
+              ]
+            },
+            {
+              "terminal": [
+                "instance-cc50a08b1b46d4e4",
+                "I"
+              ]
+            }
+          ],
+          [
+            {
+              "terminal": [
+                "instance-0c8334327dcfbf6b",
+                "VDD"
+              ]
+            },
+            {
+              "terminal": [
+                "instance-cc50a08b1b46d4e4",
+                "VDD"
+              ]
+            },
+            {
+              "terminal": [
+                "instance-e8e866634cfb5073",
+                "VDD"
+              ]
+            }
+          ],
+          [
+            {
+              "terminal": [
+                "instance-0c8334327dcfbf6b",
+                "VSS"
+              ]
+            },
+            {
+              "terminal": [
+                "instance-cc50a08b1b46d4e4",
+                "VSS"
+              ]
+            },
+            {
+              "terminal": [
+                "instance-e8e866634cfb5073",
+                "VSS"
+              ]
+            }
+          ],
+          [
+            {
+              "terminal": [
+                "instance-cc50a08b1b46d4e4",
+                "ZN"
+              ]
+            },
+            {
+              "terminal": [
+                "instance-e8e866634cfb5073",
+                "D"
+              ]
+            }
+          ]
+        ]
+      },
+      "nets": [
+        {
+          "at": {
+            "terminal": [
+              "instance-0c8334327dcfbf6b",
+              "I"
+            ]
+          },
+          "id": "net-80d97e2faafb1c6f"
+        },
+        {
+          "at": {
+            "terminal": [
+              "instance-0c8334327dcfbf6b",
+              "ZN"
+            ]
+          },
+          "id": "net-3002eff8d5ffffb6"
+        },
+        {
+          "at": {
+            "terminal": [
+              "instance-0c8334327dcfbf6b",
+              "VDD"
+            ]
+          },
+          "id": "net-53aa9c268d6aeee3"
+        },
+        {
+          "at": {
+            "terminal": [
+              "instance-0c8334327dcfbf6b",
+              "VSS"
+            ]
+          },
+          "id": "net-1c20382ad7adb904"
+        },
+        {
+          "at": {
+            "terminal": [
+              "instance-cc50a08b1b46d4e4",
+              "ZN"
+            ]
+          },
+          "id": "net-08b19a7d0b050407"
+        },
+        {
+          "at": {
+            "terminal": [
+              "instance-e8e866634cfb5073",
+              "CP"
+            ]
+          },
+          "id": "net-9ed7a06504f92546"
+        },
+        {
+          "at": {
+            "terminal": [
+              "instance-e8e866634cfb5073",
+              "Q"
+            ]
+          },
+          "id": "net-ec7f3de18da02aba"
+        }
+      ],
+      "junctions": [],
+      "annotations": [],
+      "drafting": {
+        "objects": []
+      },
+      "connectivityEvidence": [
+        {
+          "id": "hint-8fd848929ffd873b",
+          "kind": "net-name-hint",
+          "netId": "net-80d97e2faafb1c6f",
+          "origin": "legacy-explicit-net-property",
+          "sourceName": "A"
+        },
+        {
+          "id": "hint-a4527359711b9d77",
+          "kind": "net-name-hint",
+          "netId": "net-3002eff8d5ffffb6",
+          "origin": "legacy-explicit-net-property",
+          "sourceName": "B"
+        },
+        {
+          "id": "hint-82816fea07295eee",
+          "kind": "net-name-hint",
+          "netId": "net-53aa9c268d6aeee3",
+          "origin": "legacy-explicit-net-property",
+          "sourceName": "VDD"
+        },
+        {
+          "id": "hint-d5aca128bbb8d80d",
+          "kind": "net-name-hint",
+          "netId": "net-1c20382ad7adb904",
+          "origin": "legacy-explicit-net-property",
+          "sourceName": "VSS"
+        },
+        {
+          "id": "hint-cb4eac5660bb04df",
+          "kind": "net-name-hint",
+          "netId": "net-08b19a7d0b050407",
+          "origin": "legacy-explicit-net-property",
+          "sourceName": "D"
+        },
+        {
+          "id": "hint-a9aa594d8fd1eb40",
+          "kind": "net-name-hint",
+          "netId": "net-9ed7a06504f92546",
+          "origin": "legacy-explicit-net-property",
+          "sourceName": "CLK"
+        },
+        {
+          "id": "hint-242ebdc0fea072e3",
+          "kind": "net-name-hint",
+          "netId": "net-ec7f3de18da02aba",
+          "origin": "legacy-explicit-net-property",
+          "sourceName": "Q"
+        }
+      ],
+      "sourceStatus": "geometry-only-changed",
+      "revision": 3
+    }
+  ],
+  "componentDefinitions": [
+    {
+      "circuitBinding": {
+        "definitionId": "box-75fc5499fac8fa9a66fd",
+        "terminals": [
+          {
+            "pinName": "D",
+            "terminalId": "pin-0"
+          },
+          {
+            "pinName": "CP",
+            "terminalId": "pin-1"
+          },
+          {
+            "pinName": "Q",
+            "terminalId": "pin-2"
+          },
+          {
+            "pinName": "VDD",
+            "terminalId": "pin-3"
+          },
+          {
+            "pinName": "VSS",
+            "terminalId": "pin-4"
+          }
+        ]
+      },
+      "symbol": {
+        "id": "virtuoso-source-034e5491249db2a3ba04a983",
+        "name": "DFQD1",
+        "pins": [
+          {
+            "at": [
+              -40,
+              -10
+            ],
+            "direction": "north",
+            "name": "D",
+            "presentation": {
+              "visibility": "visible"
+            },
+            "role": "hierarchical-port"
+          },
+          {
+            "at": [
+              0,
+              -30
+            ],
+            "direction": "north",
+            "name": "VDD",
+            "presentation": {
+              "visibility": "visible"
+            },
+            "role": "hierarchical-port"
+          },
+          {
+            "at": [
+              -40,
+              10
+            ],
+            "direction": "south",
+            "name": "CP",
+            "presentation": {
+              "visibility": "visible"
+            },
+            "role": "hierarchical-port"
+          },
+          {
+            "at": [
+              0,
+              30
+            ],
+            "direction": "south",
+            "name": "VSS",
+            "presentation": {
+              "visibility": "visible"
+            },
+            "role": "hierarchical-port"
+          },
+          {
+            "at": [
+              40,
+              0
+            ],
+            "direction": "south",
+            "name": "Q",
+            "presentation": {
+              "visibility": "visible"
+            },
+            "role": "hierarchical-port"
+          }
+        ],
+        "primitives": [
+          {
+            "fill": "none",
+            "kind": "polygon",
+            "points": [
+              [
+                -16,
+                16
+              ],
+              [
+                16,
+                16
+              ],
+              [
+                16,
+                -16
+              ],
+              [
+                -16,
+                -16
+              ]
+            ],
+            "stroke": "foreground"
+          }
+        ],
+        "schemaVersion": 1,
+        "variants": [],
+        "viewBox": {
+          "height": 60,
+          "width": 80,
+          "x": -40,
+          "y": -30
+        }
+      }
+    },
+    {
+      "circuitBinding": {
+        "definitionId": "box-0a8c030d95df677f71f4",
+        "terminals": [
+          {
+            "pinName": "ZN",
+            "terminalId": "pin-0"
+          },
+          {
+            "pinName": "I",
+            "terminalId": "pin-1"
+          },
+          {
+            "pinName": "VSS",
+            "terminalId": "pin-2"
+          },
+          {
+            "pinName": "VDD",
+            "terminalId": "pin-3"
+          }
+        ]
+      },
+      "symbol": {
+        "id": "virtuoso-source-a0d2e3ffadfcb19f61c66f5d",
+        "name": "INVD1",
+        "pins": [
+          {
+            "at": [
+              -20,
+              0
+            ],
+            "direction": "west",
+            "name": "I",
+            "presentation": {
+              "visibility": "visible"
+            },
+            "role": "hierarchical-port"
+          },
+          {
+            "at": [
+              20,
+              0
+            ],
+            "direction": "east",
+            "name": "ZN",
+            "presentation": {
+              "visibility": "visible"
+            },
+            "role": "hierarchical-port"
+          },
+          {
+            "at": [
+              0,
+              -20
+            ],
+            "direction": "north",
+            "name": "VDD",
+            "presentation": {
+              "visibility": "visible"
+            },
+            "role": "hierarchical-port"
+          },
+          {
+            "at": [
+              0,
+              20
+            ],
+            "direction": "south",
+            "name": "VSS",
+            "presentation": {
+              "visibility": "visible"
+            },
+            "role": "hierarchical-port"
+          }
+        ],
+        "primitives": [
+          {
+            "fill": "none",
+            "kind": "polygon",
+            "points": [
+              [
+                -16,
+                16
+              ],
+              [
+                16,
+                16
+              ],
+              [
+                16,
+                -16
+              ],
+              [
+                -16,
+                -16
+              ]
+            ],
+            "stroke": "foreground"
+          }
+        ],
+        "schemaVersion": 1,
+        "variants": [],
+        "viewBox": {
+          "height": 40,
+          "width": 40,
+          "x": -20,
+          "y": -20
+        }
+      }
+    }
+  ],
+  "externalSubcircuitDefinitions": [
+    {
+      "formalParameters": [],
+      "id": "box-0a8c030d95df677f71f4",
+      "interfaceStatus": "declared",
+      "name": "INVD1",
+      "presentation": {
+        "minimumBodySize": {
+          "height": 120,
+          "width": 100
+        },
+        "pinPlacements": [
+          {
+            "offset": 0,
+            "side": "west",
+            "terminalId": "pin-1"
+          },
+          {
+            "offset": 0,
+            "side": "east",
+            "terminalId": "pin-0"
+          },
+          {
+            "offset": 0,
+            "side": "north",
+            "terminalId": "pin-3"
+          },
+          {
+            "offset": 0,
+            "side": "south",
+            "terminalId": "pin-2"
+          }
+        ]
+      },
+      "terminals": [
+        {
+          "direction": "output",
+          "id": "pin-0",
+          "name": "ZN"
+        },
+        {
+          "direction": "input",
+          "id": "pin-1",
+          "name": "I"
+        },
+        {
+          "direction": "inout",
+          "id": "pin-2",
+          "name": "VSS"
+        },
+        {
+          "direction": "inout",
+          "id": "pin-3",
+          "name": "VDD"
+        }
+      ]
+    },
+    {
+      "formalParameters": [],
+      "id": "box-75fc5499fac8fa9a66fd",
+      "interfaceStatus": "declared",
+      "name": "DFQD1",
+      "presentation": {
+        "minimumBodySize": {
+          "height": 80,
+          "width": 140
+        },
+        "pinPlacements": [
+          {
+            "offset": -20,
+            "side": "north",
+            "terminalId": "pin-0"
+          },
+          {
+            "offset": 20,
+            "side": "north",
+            "terminalId": "pin-3"
+          },
+          {
+            "offset": -40,
+            "side": "south",
+            "terminalId": "pin-1"
+          },
+          {
+            "offset": 0,
+            "side": "south",
+            "terminalId": "pin-4"
+          },
+          {
+            "offset": 40,
+            "side": "south",
+            "terminalId": "pin-2"
+          }
+        ]
+      },
+      "terminals": [
+        {
+          "direction": "input",
+          "id": "pin-0",
+          "name": "D"
+        },
+        {
+          "direction": "input",
+          "id": "pin-1",
+          "name": "CP"
+        },
+        {
+          "direction": "output",
+          "id": "pin-2",
+          "name": "Q"
+        },
+        {
+          "direction": "inout",
+          "id": "pin-3",
+          "name": "VDD"
+        },
+        {
+          "direction": "inout",
+          "id": "pin-4",
+          "name": "VSS"
+        }
+      ]
+    }
+  ],
+  "simulationFolders": [],
+  "source": {
+    "dialect": "none",
+    "entry": null,
+    "files": [
+      {
+        "content": {
+          "encoding": "utf-8",
+          "text": "{\"format\":\"virtuoso-cell-source-v1\",\"documentId\":\"document-f61695b4c6a38f90\",\"snapshot\":{\"format\":\"analog-agent.schematic\",\"schemaVersion\":1,\"source\":{\"library\":\"demo\",\"cell\":\"resistor_example\",\"view\":\"schematic\"},\"coordinates\":{\"yAxis\":\"up\",\"dbuPerUserUnit\":160},\"instances\":[{\"id\":\"I0\",\"name\":\"I0\",\"library\":\"stdcells\",\"cell\":\"INVD1\",\"view\":\"symbol\",\"symbolId\":\"INVD1-symbol\",\"position\":[0,0],\"properties\":[],\"effectiveCdfParameters\":[],\"terminals\":[{\"name\":\"I\",\"netId\":\"A\",\"pins\":[{\"worldCenter\":[-0.125,0],\"localCenter\":[-0.125,0],\"instanceId\":null}],\"direction\":\"input\"},{\"name\":\"ZN\",\"netId\":\"B\",\"pins\":[{\"worldCenter\":[0.125,0],\"localCenter\":[0.125,0],\"instanceId\":null}],\"direction\":\"output\"},{\"name\":\"VDD\",\"netId\":\"VDD\",\"pins\":[{\"worldCenter\":[0,0.125],\"localCenter\":[0,0.125],\"instanceId\":null}],\"direction\":\"inputOutput\"},{\"name\":\"VSS\",\"netId\":\"VSS\",\"pins\":[{\"worldCenter\":[0,-0.125],\"localCenter\":[0,-0.125],\"instanceId\":null}],\"direction\":\"inputOutput\"}],\"simulationInfo\":{\"status\":\"available\",\"simulators\":[{\"name\":\"spectre\",\"termOrder\":[\"ZN\",\"I\",\"VSS\",\"VDD\"],\"componentName\":null,\"modelName\":null}]},\"orientation\":\"R0\",\"transform\":[[0,0],\"R0\",1],\"arrayCount\":1},{\"id\":\"I1\",\"name\":\"I1\",\"library\":\"stdcells\",\"cell\":\"INVD1\",\"view\":\"symbol\",\"symbolId\":\"INVD1-symbol\",\"position\":[1,0],\"properties\":[],\"effectiveCdfParameters\":[],\"terminals\":[{\"name\":\"I\",\"netId\":\"B\",\"pins\":[{\"worldCenter\":[0.875,0],\"localCenter\":[-0.125,0],\"instanceId\":null}],\"direction\":\"input\"},{\"name\":\"ZN\",\"netId\":\"D\",\"pins\":[{\"worldCenter\":[1.125,0],\"localCenter\":[0.125,0],\"instanceId\":null}],\"direction\":\"output\"},{\"name\":\"VDD\",\"netId\":\"VDD\",\"pins\":[{\"worldCenter\":[1,0.125],\"localCenter\":[0,0.125],\"instanceId\":null}],\"direction\":\"inputOutput\"},{\"name\":\"VSS\",\"netId\":\"VSS\",\"pins\":[{\"worldCenter\":[1,-0.125],\"localCenter\":[0,-0.125],\"instanceId\":null}],\"direction\":\"inputOutput\"}],\"simulationInfo\":{\"status\":\"available\",\"simulators\":[{\"name\":\"spectre\",\"termOrder\":[\"ZN\",\"I\",\"VSS\",\"VDD\"],\"componentName\":null,\"modelName\":null}]},\"orientation\":\"R0\",\"transform\":[[1,0],\"R0\",1],\"arrayCount\":1},{\"id\":\"I2\",\"name\":\"I2\",\"library\":\"stdcells\",\"cell\":\"DFQD1\",\"view\":\"symbol\",\"symbolId\":\"DFQD1-symbol\",\"position\":[2.5,0],\"properties\":[],\"effectiveCdfParameters\":[],\"terminals\":[{\"name\":\"D\",\"netId\":\"D\",\"pins\":[{\"worldCenter\":[2.25,0.0625],\"localCenter\":[-0.25,0.0625],\"instanceId\":null}],\"direction\":\"input\"},{\"name\":\"CP\",\"netId\":\"CLK\",\"pins\":[{\"worldCenter\":[2.25,-0.0625],\"localCenter\":[-0.25,-0.0625],\"instanceId\":null}],\"direction\":\"input\"},{\"name\":\"Q\",\"netId\":\"Q\",\"pins\":[{\"worldCenter\":[2.75,0],\"localCenter\":[0.25,0],\"instanceId\":null}],\"direction\":\"output\"},{\"name\":\"VDD\",\"netId\":\"VDD\",\"pins\":[{\"worldCenter\":[2.5,0.1875],\"localCenter\":[0,0.1875],\"instanceId\":null}],\"direction\":\"inputOutput\"},{\"name\":\"VSS\",\"netId\":\"VSS\",\"pins\":[{\"worldCenter\":[2.5,-0.1875],\"localCenter\":[0,-0.1875],\"instanceId\":null}],\"direction\":\"inputOutput\"}],\"simulationInfo\":{\"status\":\"available\",\"simulators\":[{\"name\":\"spectre\",\"termOrder\":[\"D\",\"CP\",\"Q\",\"VDD\",\"VSS\"],\"componentName\":null,\"modelName\":null}]},\"orientation\":\"R0\",\"transform\":[[2.5,0],\"R0\",1],\"arrayCount\":1}],\"symbols\":[{\"id\":\"INVD1-symbol\",\"terminals\":[{\"name\":\"I\",\"pins\":[{\"worldCenter\":[-0.125,0],\"localCenter\":[-0.125,0],\"instanceId\":null}],\"netId\":null,\"direction\":\"input\"},{\"name\":\"ZN\",\"pins\":[{\"worldCenter\":[0.125,0],\"localCenter\":[0.125,0],\"instanceId\":null}],\"netId\":null,\"direction\":\"output\"},{\"name\":\"VDD\",\"pins\":[{\"worldCenter\":[0,0.125],\"localCenter\":[0,0.125],\"instanceId\":null}],\"netId\":null,\"direction\":\"inputOutput\"},{\"name\":\"VSS\",\"pins\":[{\"worldCenter\":[0,-0.125],\"localCenter\":[0,-0.125],\"instanceId\":null}],\"netId\":null,\"direction\":\"inputOutput\"}],\"shapes\":[{\"id\":\"body\",\"layer\":\"device\",\"type\":\"rect\",\"bbox\":[[-0.1,-0.1],[0.1,0.1]]}],\"bbox\":[[-0.3,-0.2],[0.3,0.2]]},{\"id\":\"DFQD1-symbol\",\"terminals\":[{\"name\":\"D\",\"pins\":[{\"worldCenter\":[2.25,0.0625],\"localCenter\":[-0.25,0.0625],\"instanceId\":null}],\"netId\":null,\"direction\":\"input\"},{\"name\":\"CP\",\"pins\":[{\"worldCenter\":[2.25,-0.0625],\"localCenter\":[-0.25,-0.0625],\"instanceId\":null}],\"netId\":null,\"direction\":\"input\"},{\"name\":\"Q\",\"pins\":[{\"worldCenter\":[2.75,0],\"localCenter\":[0.25,0],\"instanceId\":null}],\"netId\":null,\"direction\":\"output\"},{\"name\":\"VDD\",\"pins\":[{\"worldCenter\":[2.5,0.1875],\"localCenter\":[0,0.1875],\"instanceId\":null}],\"netId\":null,\"direction\":\"inputOutput\"},{\"name\":\"VSS\",\"pins\":[{\"worldCenter\":[2.5,-0.1875],\"localCenter\":[0,-0.1875],\"instanceId\":null}],\"netId\":null,\"direction\":\"inputOutput\"}],\"shapes\":[{\"id\":\"body\",\"layer\":\"device\",\"type\":\"rect\",\"bbox\":[[-0.1,-0.1],[0.1,0.1]]}],\"bbox\":[[-0.3,-0.2],[0.3,0.2]]}],\"nets\":[{\"id\":\"A\",\"name\":\"A\",\"isGlobal\":false,\"terminals\":[{\"instanceId\":\"I0\",\"pinName\":\"I\"}],\"numBits\":1},{\"id\":\"B\",\"name\":\"B\",\"isGlobal\":false,\"terminals\":[{\"instanceId\":\"I0\",\"pinName\":\"ZN\"},{\"instanceId\":\"I1\",\"pinName\":\"I\"}],\"numBits\":1},{\"id\":\"VDD\",\"name\":\"VDD\",\"isGlobal\":false,\"terminals\":[{\"instanceId\":\"I0\",\"pinName\":\"VDD\"},{\"instanceId\":\"I1\",\"pinName\":\"VDD\"},{\"instanceId\":\"I2\",\"pinName\":\"VDD\"}],\"numBits\":1},{\"id\":\"VSS\",\"name\":\"VSS\",\"isGlobal\":false,\"terminals\":[{\"instanceId\":\"I0\",\"pinName\":\"VSS\"},{\"instanceId\":\"I1\",\"pinName\":\"VSS\"},{\"instanceId\":\"I2\",\"pinName\":\"VSS\"}],\"numBits\":1},{\"id\":\"D\",\"name\":\"D\",\"isGlobal\":false,\"terminals\":[{\"instanceId\":\"I1\",\"pinName\":\"ZN\"},{\"instanceId\":\"I2\",\"pinName\":\"D\"}],\"numBits\":1},{\"id\":\"CLK\",\"name\":\"CLK\",\"isGlobal\":false,\"terminals\":[{\"instanceId\":\"I2\",\"pinName\":\"CP\"}],\"numBits\":1},{\"id\":\"Q\",\"name\":\"Q\",\"isGlobal\":false,\"terminals\":[{\"instanceId\":\"I2\",\"pinName\":\"Q\"}],\"numBits\":1}],\"terminals\":[],\"shapes\":[],\"warnings\":[]},\"instances\":[{\"instanceId\":\"instance-0c8334327dcfbf6b\",\"sourceInstanceId\":\"I0\",\"memberName\":\"I0\",\"pinMap\":{\"I\":\"I\",\"VDD\":\"VDD\",\"VSS\":\"VSS\",\"ZN\":\"ZN\"},\"canvasIdentity\":{\"symbolId\":\"virtuoso-source-a0d2e3ffadfcb19f61c66f5d\",\"target\":{\"kind\":\"external-subcircuit\",\"definitionId\":\"box-0a8c030d95df677f71f4\"},\"externalName\":\"INVD1\"}},{\"instanceId\":\"instance-cc50a08b1b46d4e4\",\"sourceInstanceId\":\"I1\",\"memberName\":\"I1\",\"pinMap\":{\"I\":\"I\",\"VDD\":\"VDD\",\"VSS\":\"VSS\",\"ZN\":\"ZN\"},\"canvasIdentity\":{\"symbolId\":\"virtuoso-source-a0d2e3ffadfcb19f61c66f5d\",\"target\":{\"kind\":\"external-subcircuit\",\"definitionId\":\"box-0a8c030d95df677f71f4\"},\"externalName\":\"INVD1\"}},{\"instanceId\":\"instance-e8e866634cfb5073\",\"sourceInstanceId\":\"I2\",\"memberName\":\"I2\",\"pinMap\":{\"CP\":\"CP\",\"D\":\"D\",\"Q\":\"Q\",\"VDD\":\"VDD\",\"VSS\":\"VSS\"},\"canvasIdentity\":{\"symbolId\":\"virtuoso-source-034e5491249db2a3ba04a983\",\"target\":{\"kind\":\"external-subcircuit\",\"definitionId\":\"box-75fc5499fac8fa9a66fd\"},\"externalName\":\"DFQD1\"}}]}"
+        },
+        "hash": "7520c5eb3e90b9ad023842c3ea6f6e22e2f6eac503cb2356c285ff6fdb053f05",
+        "id": "virtuoso-source-a72a63a4456a8c200e82f3277411d4e66cc5e68866876d836c89e024dfd0f4b6",
+        "path": "virtuoso-source/a72a63a4456a8c200e82f3277411d4e66cc5e68866876d836c89e024dfd0f4b6.json"
+      }
+    ],
+    "sourcePolicy": "copy"
+  },
+  "symbolLibrary": {
+    "hash": "razavi-reference-v1",
+    "id": "razavi-symbols",
+    "version": "1"
+  },
+  "structureRevision": 0
+}

@@ -486,7 +486,7 @@ export async function convertDesign(
       warnings,
       resultStatus: status,
       warningSummary,
-      backendVersion: "0.2.0-rc.1",
+      backendVersion: "0.2.0-rc.2",
       engine: "isolated-python-compatibility",
       projectFileVersion: check ? check.project.schemaVersion : written.schemaVersion,
       canvasCheck: check ? {canvasMcp: options.canvas!.version, status: "passed"} :

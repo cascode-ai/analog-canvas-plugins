@@ -12,7 +12,7 @@ The bundle includes the pinned Bridge and dependency wheels for x86-64 Linux
 (manylinux2014-compatible, CPython 3.9 through 3.13). Using Python with venv and pip:
 
 ```sh
-python3 -m zipfile -e canvas-to-virtuoso-0.1.0-rc.1.zip .
+python3 -m zipfile -e canvas-to-virtuoso-0.2.0-rc.1.zip .
 cd canvas-to-virtuoso
 python3 -m venv .venv
 .venv/bin/python -m pip install --no-index --find-links wheelhouse virtuoso-bridge==1.0.0
@@ -25,11 +25,23 @@ masters, pin offsets and parameter names for that PDK.
 ## Use with Canvas
 
 The input is the eda-source file Canvas exports for one Cell (format
-`analog-canvas-eda-source-v1`, Canvas MCP 0.17.130 or newer). In the Canvas editor,
+`analog-canvas-eda-source-v2`, Canvas MCP 0.17.131 or newer). In the Canvas editor,
 open the Cell and choose **File › Export › EDA Source…**. An Agent with Canvas MCP
 can call `export_file` with `artifact: "eda-source"`, the `documentId` of the Cell
 and an `outputPath`. Canvas writes no file when the Cell uses something this format
-cannot carry, such as a call to another Cell, and names the reason in its error.
+cannot carry, and names the reason in its error.
+
+A call of a subcircuit, such as a standard cell, or of another Cell is placed on the
+master the process map gives under `subcircuit:<name>`, with the pin offsets of that
+master's terminals:
+
+```json
+"subcircuit:INVD1": {"library": "my_stdcells", "cell": "INVD1", "view": "symbol",
+                     "pinOffsets": {"I": [-20, 0], "ZN": [20, 0], "VDD": [0, 20], "VSS": [0, -20]}}
+```
+
+Preparation names every subcircuit the map lacks and writes nothing. A called Cell
+needs a master that already exists, such as the one an earlier import created.
 
 ```sh
 .venv/bin/python prepare.py --input ota.json --process-map process-map.json --process my_pdk --output bundle

@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from test_virtuoso import process_map, source_projection
+from test_virtuoso import call_projection, process_map, source_projection
 
 PREPARE = Path(__file__).resolve().parent.parent / "prepare.py"
 
@@ -40,11 +40,32 @@ class PrepareTest(unittest.TestCase):
         self.assertEqual([c["cellName"] for c in manifest["circuits"]], ["ota", "bias"])
         self.assertEqual([c["cellName"] for c in report["circuits"]], ["ota", "bias"])
 
+    def test_every_cells_unmapped_devices_are_named_at_once(self):
+        calls = call_projection()
+        calls["circuits"][0]["cellName"] = "logic"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            run = self.prepare(root, calls, cell("ota"))
+            self.assertEqual(run.returncode, 2)
+            self.assertIn("logic: missing process-map devices subcircuit:DFQD1 (I1), subcircuit:INVD1 (I0), "
+                          "subcircuit:buffer (X1)", run.stderr)
+            self.assertFalse((root / "bundle").exists())
+        mos = cell("bias")
+        mos["circuits"][0]["instances"][0]["kind"] = "pmos"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            run = self.prepare(root, calls, mos)
+            self.assertIn("logic: missing process-map devices", run.stderr)
+            self.assertIn("; bias: missing process-map devices pmos (M1)", run.stderr)
+
     def test_repeated_cell_and_foreign_format_write_nothing(self):
         hes = copy.deepcopy(cell("bias"))
         hes["schema"] = "analog-canvas-hes-pyaether-import-v8"
+        older = copy.deepcopy(cell("bias"))
+        older["schema"] = "analog-canvas-eda-source-v1"
         for sources, message in (((cell("ota"), cell("ota")), "more than one input: ota"),
-                                 ((cell("ota"), hes), "expected a Canvas analog-canvas-eda-source-v1")):
+                                 ((cell("ota"), hes), "expected a Canvas analog-canvas-eda-source-v2"),
+                                 ((cell("ota"), older), "expected a Canvas analog-canvas-eda-source-v2")):
             with self.subTest(message=message), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 run = self.prepare(root, *sources)

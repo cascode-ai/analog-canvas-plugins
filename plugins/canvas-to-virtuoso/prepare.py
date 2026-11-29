@@ -4,7 +4,7 @@ from collections import Counter
 from pathlib import Path
 
 from common import read_json, write_json
-from virtuoso import SOURCE_SCHEMA, bridge_api, plan_circuit, prepare_manifest
+from virtuoso import SOURCE_SCHEMA, bridge_api, plan_circuit, prepare_manifest, unmapped_devices
 
 
 def combine(parser, paths):
@@ -25,7 +25,7 @@ def combine(parser, paths):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", required=True, type=Path, action="append",
-                        help="Canvas eda-source v1 JSON; repeat for several Cells")
+                        help="Canvas eda-source v2 JSON; repeat for several Cells")
     parser.add_argument("--process-map", required=True, type=Path)
     parser.add_argument("--process", required=True)
     parser.add_argument("--output", required=True, type=Path, help="New bundle directory")
@@ -35,6 +35,11 @@ def main():
     mapping = bridge_api().load_process_map(args.process_map)
     if args.process not in mapping["processes"]:
         parser.error(f"Unknown process: {args.process}")
+    # Name every unmapped device of every Cell, so one pass completes the map.
+    unmapped = [problem for problem in (unmapped_devices(circuit, mapping, args.process)
+                                        for circuit in manifest["circuits"]) if problem]
+    if unmapped:
+        parser.error("; ".join(unmapped))
 
     rows = []
     for circuit in manifest["circuits"]:
