@@ -59,6 +59,15 @@ export const NativeConnectivityPlanSchema = z.strictObject({
         arrayId: id,
         pin: id,
       }),
+      // A bus pin of one part, such as a block's D<7:0>: its existing member
+      // endpoints in order, by member ID.
+      z.strictObject({
+        kind: z.literal("bus-pin"),
+        id,
+        instanceId: id,
+        pin: id,
+        members: z.array(id).min(2).max(256),
+      }),
     ]),
   ),
   wires: z.array(
@@ -114,7 +123,7 @@ const documentSchema = z.looseObject({
   connections: z.looseObject({ unrouted: z.array(z.array(z.unknown())) }),
 });
 const projectSchema = z.looseObject({
-  schemaVersion: z.literal(87),
+  schemaVersion: z.union([z.literal(87), z.literal(88)]),
   topDocumentId: id,
   documents: z.array(documentSchema),
 });
@@ -255,6 +264,32 @@ function assemble(
       });
       continue;
     }
+    if (p.kind === "bus-pin") {
+      const lanes = p.members.map(
+        (memberId) =>
+          [
+            owner.get(stable([p.instanceId, p.pin, memberId])) ??
+              invalid(
+                "Missing bus member endpoint: " +
+                  p.instanceId +
+                  "." +
+                  p.pin +
+                  "/" +
+                  memberId,
+              ),
+            memberId,
+          ] as const,
+      );
+      distinct(
+        lanes.map(([net]) => net),
+        "lane in " + p.id,
+      );
+      points.set(p.id, {
+        endpoint: { terminal: [p.instanceId, p.pin] },
+        members: new Map(lanes),
+      });
+      continue;
+    }
     if (p.kind === "array-pin") {
       const ids =
         groupMembers.get(p.arrayId) ?? invalid("Unknown array: " + p.arrayId);
@@ -275,7 +310,7 @@ function assemble(
     distinct(netIds, "lane in " + p.id);
     const lanes = netIds.map((netId, i) => {
       const net = byNet.get(netId) ?? invalid("Unknown scalar Net: " + netId);
-      if (!anchors.get(netId))
+      if (!anchors.get(netId) && (p.kind !== "port" || net.terminals.length))
         invalid("Net has no existing electrical anchor: " + netId);
       return {
         id: "member-" + digest([p.id, i]).slice(0, 20),
@@ -318,6 +353,13 @@ function assemble(
         ...(vector ? { signal: { expression: p.name, members: lanes } } : {}),
       });
       endpoint = { terminal: [p.id, "P"] };
+      for (const lane of lanes)
+        if (!anchors.get(lane.netId)) {
+          // An unused Cell Pin: its marker is its Net's only endpoint.
+          const at = { ...endpoint, ...(vector ? { memberId: lane.id } : {}) };
+          doc.nets.push({ id: lane.netId, at });
+          anchors.set(lane.netId, at);
+        }
       for (const lane of lanes) {
         const terminals = added.get(lane.netId) ?? [];
         terminals.push({
@@ -343,7 +385,8 @@ function assemble(
       endpoint = { junction: p.id };
     }
     for (const l of lanes)
-      doc.connections.unrouted.push([
+      if (p.kind !== "port" || byNet.get(l.netId)!.terminals.length)
+        doc.connections.unrouted.push([
         anchors.get(l.netId),
         { ...endpoint, ...(vector ? { memberId: l.id } : {}) },
       ]);
@@ -402,7 +445,7 @@ function assemble(
   const pointCoordinates = new Map<string, [number, number]>();
   for (const p of plan.points) {
     const instance =
-      p.kind === "scalar-pin"
+      p.kind === "scalar-pin" || p.kind === "bus-pin"
         ? p.instanceId
         : p.kind === "array-pin"
           ? groupMembers.get(p.arrayId)![0]
@@ -494,7 +537,8 @@ export async function convertNativeConnectivity(
             ]),
           )
           .sort();
-      if (stable(signature(before)) !== stable(signature(expectedScalarNets)))
+      const anchored = expectedScalarNets.filter((n) => n.terminals.length);
+      if (stable(signature(before)) !== stable(signature(anchored)))
         invalid(
           "Canvas scalar Net names or terminal memberships differ from the supplied source",
         );
@@ -529,10 +573,15 @@ export async function convertNativeConnectivity(
         }
       }
     }
+    // Nets that only a new Cell Pin uses exist once the plan places it.
+    const nets = [
+      ...before,
+      ...(expectedScalarNets ?? []).filter((n) => !n.terminals.length),
+    ];
     const { added, pointCoordinates } = assemble(
       doc,
       plan,
-      before,
+      nets,
       gridLandings,
       contactPoints,
     );
@@ -554,12 +603,13 @@ export async function convertNativeConnectivity(
       if(!reply?.ok)invalid("Canvas could not export the model library netlist");
       modelCheck=checkModelExport(z.looseObject({netlist:z.unknown()}).parse(reply.value).netlist);
     }
-    for (const [i, n] of before.entries()) {
+    for (const n of nets) {
       const expected = [...n.terminals, ...(added.get(n.id) ?? [])]
         .map((t) => stable(t))
         .sort();
-      const actual = after[i]!;
+      const actual = after.find((a) => a.id === n.id);
       if (
+        !actual ||
         n.name !== actual.name ||
         stable(expected) !==
           stable(actual.terminals.map((t) => stable(t)).sort())
@@ -571,7 +621,7 @@ export async function convertNativeConnectivity(
       report: {
         canvasMcp: canvas.version,
         ...(modelCheck?{modelCheck}:{}),
-        verifiedNets: before.length,
+        verifiedNets: nets.length,
         sourceTerminals: before.reduce((sum, n) => sum + n.terminals.length, 0),
         arrays: plan.arrays.length,
         wires: plan.wires.length,

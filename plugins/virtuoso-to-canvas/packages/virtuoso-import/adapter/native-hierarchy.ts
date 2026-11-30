@@ -7,7 +7,7 @@ import {
   type CanvasMcp,
   type LocalCall,
 } from "../../canvas-local/index.js";
-import { BackendError, stable, z } from "../core/index.js";
+import { BackendError, digest, stable, z } from "../core/index.js";
 
 import {
   ModelSource,
@@ -75,7 +75,7 @@ const doc = z.looseObject({
   nets: z.array(z.looseObject({ id })),
 });
 const project = z.looseObject({
-  schemaVersion: z.literal(87),
+  schemaVersion: z.union([z.literal(87), z.literal(88)]),
   id,
   topDocumentId: id,
   documents: z.array(doc),
@@ -189,6 +189,7 @@ function readEvidence(
   p: Project,
   uses: Map<string, Set<string>>,
   values: any[],
+  members: Map<string, string> = new Map(),
 ) {
   let pos = 0;
   const nets = new Map<string, string>(),
@@ -209,7 +210,15 @@ function readEvidence(
         stable([c.id, n.id]),
         stable([
           read.name,
-          read.terminals.map((t: unknown) => stable(t)).sort(),
+          read.terminals
+            .map((t: { memberId?: string }) =>
+              stable(
+                t.memberId && members.has(t.memberId)
+                  ? { ...t, memberId: members.get(t.memberId) }
+                  : t,
+              ),
+            )
+            .sort(),
         ]),
       );
     }
@@ -311,11 +320,64 @@ const cellPortTuples = (c: Cell) =>
       ]),
     )
     .sort();
+const memberNames = (t: z.infer<typeof terminal>) =>
+  z
+    .object({ members: z.array(z.looseObject({ id, name: id })) })
+    .optional()
+    .parse(t.signal)
+    ?.members.map((m) => m.name) ?? null;
 function interfaceOf(rows: Array<z.infer<typeof terminal>>, where: string) {
   const names = rows.map((t) => t.name);
-  if (new Set(names).size !== names.length || rows.some((t) => t.signal))
-    invalid(where + " must have distinct scalar Cell Pin names");
-  return rows.map((t) => stable([t.name, t.direction])).sort();
+  if (new Set(names).size !== names.length)
+    invalid(where + " must have distinct Cell Pin names");
+  return rows
+    .map((t) => stable([t.name, t.direction, memberNames(t)]))
+    .sort();
+}
+
+// Each bus member of a selected external terminal, by ID, to the Cell Pin
+// member of the same name (#2728).
+function memberMap(
+  definitions: Array<{ terminals: Array<z.infer<typeof terminal>> }>,
+  root: Cell,
+) {
+  const map = new Map<string, string>();
+  for (const d of definitions)
+    for (const t of d.terminals) {
+      const from = z
+        .object({ members: z.array(z.looseObject({ id, name: id })) })
+        .optional()
+        .parse(t.signal)?.members;
+      if (!from) continue;
+      const to = z
+        .object({ members: z.array(z.looseObject({ id, name: id })) })
+        .parse(root.netlist.terminals.find((c) => c.name === t.name)?.signal)
+        .members;
+      for (const m of from)
+        map.set(
+          m.id,
+          to.find((c) => c.name === m.name)?.id ??
+            invalid("Cell Pin " + t.name + " has no member " + m.name),
+        );
+    }
+  return map;
+}
+
+// Callers keep their Nets, routes and No Connects: every member endpoint that
+// named an external member names the Cell Pin member of the same name.
+function remapMembers(value: unknown, map: Map<string, string>): void {
+  if (Array.isArray(value)) return value.forEach((v) => remapMembers(v, map));
+  if (!value || typeof value !== "object") return;
+  const record = value as Record<string, unknown>;
+  for (const [key, v] of Object.entries(record)) {
+    if (
+      ["memberId", "startMemberId", "endMemberId"].includes(key) &&
+      typeof v === "string" &&
+      map.has(v)
+    )
+      record[key] = map.get(v);
+    else remapMembers(v, map);
+  }
 }
 
 // A portable Project writes symbol points as [x, y]; the Symbol JSON that
@@ -381,8 +443,11 @@ function callerArtwork(
         pinMap[name] = target;
       }
       const { id: _id, name: _name, ...shape } = drawn.symbol;
+      const symbol = structuredClone(drawn.symbol);
+      for (const pin of z.array(z.looseObject({})).parse(symbol.pins ?? []))
+        delete pin.signalMembers;
       found.set(stable([shape, pinMap]), {
-        symbol: symbolJson(drawn.symbol),
+        symbol: symbolJson(symbol),
         pinMap,
       });
     }
@@ -400,9 +465,11 @@ async function nativeCellSample(
   canvas: CanvasMcp,
   symbolLibrary: unknown,
   artwork?: Artwork,
+  project?: Project,
 ) {
   const child = doc.parse(input);
   interfaceOf(child.netlist.terminals, child.name);
+  if (project) return busCellSample(child, project, canvas, artwork);
 
   function blank(id: string, name: string) {
     return {
@@ -526,6 +593,79 @@ async function nativeCellSample(
     sample.componentDefinitions.find((c) => c.symbol.id === occurrence.type) ??
     invalid("Canvas did not export its native hierarchical symbol");
   const cellSymbol = sample.documents.find((c) => c.id === stub.id)
+    ?.presentation.cellSymbol;
+  return { sample, parent, occurrence, definition, cellSymbol };
+}
+
+// A child with bus Cell Pins: place the real Cell in a new Cell of its own
+// Project, since the scalar stub above cannot carry member Nets.
+async function busCellSample(
+  child: Cell,
+  project: Project,
+  canvas: CanvasMcp,
+  artwork?: Artwork,
+) {
+  const callerId = "layout-reference-" + digest(child.id).slice(0, 16);
+  const built = await local(
+    canvas,
+    project,
+    [
+      ...(artwork
+        ? [
+            {
+              tool: "circuit_selection",
+              args: {
+                documentId: child.id,
+                actions: [
+                  {
+                    kind: "set-cell-symbol-artwork",
+                    symbolMode: "custom",
+                    artworkText: JSON.stringify(artwork.symbol),
+                    pinMap: artwork.pinMap,
+                  },
+                ],
+              },
+            },
+          ]
+        : []),
+      {
+        tool: "apply_actions",
+        args: {
+          documentId: child.id,
+          actions: [
+            { kind: "create-cell", id: callerId, name: "layout_" + digest(child.id).slice(0, 12) },
+          ],
+        },
+      },
+      {
+        tool: "circuit_place",
+        args: {
+          documentId: callerId,
+          actions: [
+            {
+              kind: "place-cell",
+              childDocumentId: child.id,
+              instanceId: "caller",
+              reference: "X1",
+              placement: { position: { x: 0, y: 0 } },
+            },
+          ],
+        },
+      },
+    ],
+    true,
+  );
+  const sample = expanded(built.project),
+    parent =
+      sample.documents.find((c) => c.id === callerId) ??
+      invalid("Canvas did not create the layout Cell");
+  const occurrence =
+    parent.instances.find((i) => i.id === "caller") ??
+    invalid("Canvas did not place the child Cell");
+  const definition =
+    sample.componentDefinitions.find((c) => c.symbol.id === occurrence.type) ??
+    invalid("Canvas did not export its native hierarchical symbol");
+  const cellSymbol = sample.documents.find((c) => c.id === child.id)
     ?.presentation.cellSymbol;
   return { sample, parent, occurrence, definition, cellSymbol };
 }
@@ -816,7 +956,11 @@ export async function bindChildProject(
       ...netlistCalls(child.topDocumentId),
     ]),
   ]);
-  const parentEvidence = readEvidence(parent, uses, priorP.values),
+  const members = memberMap(
+    parent.externalSubcircuitDefinitions.filter((d) => ids.has(d.id)),
+    root,
+  );
+  const parentEvidence = readEvidence(parent, uses, priorP.values, members),
     childEvidence = readEvidence(child, new Map(), priorC.values);
   const interfaces = new Map(
     [...parent.documents, ...child.documents].map((c) => [
@@ -831,6 +975,7 @@ export async function bindChildProject(
       canvas,
       parent.symbolLibrary,
       artwork,
+      members.size ? child : undefined,
     ),
     definition = sample.definition;
   if (artwork) {
@@ -867,6 +1012,7 @@ export async function bindChildProject(
         i.target = { kind: "subcircuit", childDocumentId: root.id };
         changes.set(i.id,{before,after:i});
       }
+    if (changes.size) remapMembers(c, members);
     if(changes.size)parent.source=rebindSourceIdentity(parent.source,c.id,changes,parent.externalSubcircuitDefinitions);
   }
 

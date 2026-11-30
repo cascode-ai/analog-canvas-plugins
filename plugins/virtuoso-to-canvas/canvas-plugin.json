@@ -5,7 +5,7 @@
   "kind": "eda",
   "runsIn": "Cadence Virtuoso, with Node.js 24 and Python 3.9 on the host or on your own machine",
   "worksWith": {
-    "project-file": "87",
+    "project-file": "88",
     "agent-api": "3.0",
     "eda-source": "2"
   },

@@ -173,6 +173,65 @@ const placedCell = z.looseObject({
   junctions: z.array(z.unknown()),
 });
 
+// A vector master pin keeps one pin on its block: the external terminal becomes a
+// bus whose members follow the OA member order, shared by every instance of the
+// master, and the block's source artwork draws it as one bus pin.
+function declareBusTerminals(
+  project: any,
+  vectorPins: Array<{ instanceId: string; pin: string; members: string[] }>,
+  partOf: (sourceId: string) => { id: string; type: string } | undefined,
+  mappingBySource: Map<string, Record<string, string>>,
+) {
+  const memberPins = new Map<string, { pinName: string; memberId: string }>();
+  const busMembers = new Map<string, string[]>();
+  for (const p of vectorPins) {
+    const where = p.instanceId + "." + p.pin;
+    const part: any = partOf(p.instanceId);
+    const target =
+      part?.target ?? project.defaults?.instancesByType?.[part?.type]?.target;
+    if (target?.kind !== "external-subcircuit")
+      unsupported(
+        "Vector master pin " + where + " needs a box or source artwork, which call an external subcircuit",
+      );
+    const pinName = mappingBySource.get(p.instanceId)?.[p.pin];
+    const definition = (project.externalSubcircuitDefinitions ?? []).find(
+      (d: { id: string }) => d.id === target.definitionId,
+    );
+    const terminal = definition?.terminals.find(
+      (t: { name: string }) => t.name === pinName,
+    );
+    if (!pinName || !terminal)
+      unsupported("Missing external terminal for vector master pin " + where);
+    const members = p.members.map((name, n) => ({
+      id: generated("member", definition.id, terminal.id, String(n)),
+      name,
+    }));
+    if (terminal.signal && stable(terminal.signal.members) !== stable(members))
+      unsupported(
+        "Instances of " + definition.name + " disagree on the members of " + pinName,
+      );
+    terminal.signal = { members };
+    for (const component of project.componentDefinitions ?? []) {
+      if (component.circuitBinding?.definitionId !== definition.id) continue;
+      for (const row of component.circuitBinding.terminals)
+        if (row.terminalId === terminal.id && row.pinName) {
+          const drawn = component.symbol.pins.find(
+            (x: { name: string }) => x.name === row.pinName,
+          );
+          if (drawn) drawn.signalMembers = members;
+        }
+    }
+    busMembers.set(stable([p.instanceId, p.pin]), members.map((m) => m.id));
+    p.members.forEach((name, n) =>
+      memberPins.set(stable([p.instanceId, name]), {
+        pinName,
+        memberId: members[n]!.id,
+      }),
+    );
+  }
+  return { memberPins, busMembers };
+}
+
 /** Map each source master once and reconstruct native member nets directly from OA evidence. */
 export async function convertNativeSnapshot(
   input: unknown,
@@ -188,14 +247,17 @@ export async function convertNativeSnapshot(
   const source = validateSnapshot(input),
     evidence = readNativeConnectivity(source);
   for (const p of source.nativeConnectivity!.pins)
-    if (p.members.length !== 1 || p.members[0] !== p.pin)
+    if (p.members.length === 1 && p.members[0] !== p.pin)
       unsupported(
-        "Map vector master pin " +
+        "Map aliased master pin " +
           p.instanceId +
           "." +
           p.pin +
           " to an explicit scalar interface before importing",
       );
+  const vectorPins = source.nativeConnectivity!.pins.filter(
+    (p) => p.members.length > 1,
+  );
   const portMarkers = new Set(
     source.terminals.flatMap((t) =>
       t.pins.flatMap((p) => (p.instanceId ? [p.instanceId] : [])),
@@ -285,8 +347,8 @@ export async function convertNativeSnapshot(
     }
   }
   const project = await upgradeTemplate(template.project, options.canvas);
-  if (project.schemaVersion !== 87)
-    unsupported("Expected Canvas Project schema 87 for native connectivity");
+  if (project.schemaVersion !== 87 && project.schemaVersion !== 88)
+    unsupported("Expected Canvas Project schema 87 or 88 for native connectivity");
   const doc = placedCell.parse(
     project.documents.find(
       (d: { id: string }) => d.id === project.topDocumentId,
@@ -316,6 +378,12 @@ export async function convertNativeSnapshot(
     .parse(template.report.mapping).rules;
   const bySource = new Map(placements.map((p) => [p.sourceId, p.targetId]));
   const mappingBySource = new Map(rules.map((p) => [p.instanceId, p.pins]));
+  const { memberPins, busMembers } = declareBusTerminals(
+    project,
+    vectorPins,
+    (sourceId) => byId.get(bySource.get(sourceId) ?? ""),
+    mappingBySource,
+  );
   const sourceGroups = new Map(
     evidence.instances.map((g) => [g.id, g.members]),
   );
@@ -401,10 +469,17 @@ export async function convertNativeSnapshot(
       if (!t.netId) continue;
       const ns = lanesOf(sourceNets.get(t.netId)!, i.id + "." + t.name);
       const point = generated("contact", i.id, t.name);
+      const bus = busMembers.get(stable([i.id, t.name]));
+      if (bus && bus.length !== ns.length)
+        unsupported(
+          "Bus pin " + i.id + "." + t.name + " needs one distinct Net per member",
+        );
       plan.points.push(
         groupId
           ? { id: point, kind: "array-pin", arrayId: groupId, pin: target }
-          : { id: point, kind: "scalar-pin", instanceId: part.id, pin: target },
+          : bus
+            ? { id: point, kind: "bus-pin", instanceId: part.id, pin: target, members: bus }
+            : { id: point, kind: "scalar-pin", instanceId: part.id, pin: target },
       );
       const nativeMos = part.type === "nmos" || part.type === "pmos";
       if (nativeMos && t.pins[0]) {
@@ -424,12 +499,18 @@ export async function convertNativeSnapshot(
   for (const p of evidence.endpoints) {
     if (p.net === null || portMarkers.has(p.sourceInstance)) continue;
     const instanceId = memberIds.get(p.instance)!,
-      pinName = mappingBySource.get(p.sourceInstance)![p.pin]!;
-    netByName.get(p.net)!.terminals.push({ instanceId, pinName });
+      member = memberPins.get(stable([p.sourceInstance, p.pin]));
+    netByName.get(p.net)!.terminals.push(
+      member
+        ? { instanceId, pinName: member.pinName, memberId: member.memberId }
+        : { instanceId, pinName: mappingBySource.get(p.sourceInstance)![p.pin]! },
+    );
   }
   let order = nextLabelOrder(doc);
+  const portSignals = new Set(evidence.ports.map((p) => p.net));
   for (const n of netByName.values()) {
-    if (!n.terminals.length)
+    // A Cell Pin that no device uses keeps its own Net, anchored on its marker.
+    if (!n.terminals.length && !portSignals.has(n.name))
       unsupported(
         "Net " +
           n.name +
@@ -437,7 +518,10 @@ export async function convertNativeSnapshot(
       );
     const endpoints = n.terminals.map((t) => ({
       terminal: [t.instanceId, t.pinName],
+      ...(t.memberId ? { memberId: t.memberId } : {}),
     }));
+    // The Cell Pin, placed later, names and anchors a Net only it uses.
+    if (!endpoints.length) continue;
     doc.nets.push({ id: n.id, at: endpoints[0] });
     if (endpoints.length > 1) doc.connections.unrouted.push(endpoints);
     const annotationId = generated("label", n.name);
