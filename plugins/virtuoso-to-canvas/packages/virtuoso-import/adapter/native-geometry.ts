@@ -330,6 +330,12 @@ export function drawNativeGeometry(
         x: Math.round(start[0] + t * dx - (offset * dy) / len),
         y: Math.round(start[1] + t * dy + (offset * dx) / len),
       };
+      // A name reads along its wire where OA turns it a quarter or, unnamed,
+      // on a vertical wire: names on neighbouring vertical stubs then sit side by side.
+      const along = label
+        ? typeof label.orientation === "string" &&
+          /^(?:R90|R270|MXR90|MYR90)$/.test(label.orientation)
+        : dx === 0 && dy !== 0;
       const id = generated("wire-label", w.route, label?.id ?? null);
       cell.annotations.push({
         id,
@@ -338,6 +344,8 @@ export function drawNativeGeometry(
         bind,
         order: order++,
         alignment: "middle",
+        // Bottom to top, as OA draws R90 text.
+        ...(along ? { rotation: 270 } : {}),
         visible: true,
         anchor: {
           kind: "route",
