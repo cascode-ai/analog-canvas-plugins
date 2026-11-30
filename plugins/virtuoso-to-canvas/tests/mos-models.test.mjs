@@ -97,3 +97,25 @@ test("model is refused on rules that call a subcircuit or have no device class",
     assert.match(item.error, /INVALID_MODEL_MAPPING|model applies to MOS|name it with externalName/);
   }
 });
+
+test("a Cell Pin is not moved onto a MOS body tie that carries its Net", async () => {
+  const s = schematic(),
+    p = s.instances.find((i) => i.id === "M2"),
+    b = p.terminals.find((t) => t.name === "B").pins[0].worldCenter;
+  // OA ties the PMOS body to VDD with a named stub; the VDD pin itself sits apart.
+  s.shapes.push({ id: "w-body", netId: "VDD", type: "line", layer: "wire", points: [b, [b[0] + 0.25, b[1]]] });
+  const marker = { id: "PV", name: "PV", library: "basic", cell: "ipin", view: "symbol", symbolId: "ipin-symbol",
+    position: [3, 1], orientation: "R0", transform: [[3, 1], "R0", 1], arrayCount: 1, properties: [],
+    effectiveCdfParameters: [], terminals: [], simulationInfo: { status: "unavailable", simulators: [] } };
+  s.instances.push(marker);
+  s.symbols.push({ id: "ipin-symbol", bbox: [[0, 0], [0, 0]], shapes: [],
+    terminals: [{ name: "ipin", direction: "input", netId: null, pins: [{ worldCenter: [0, 0], localCenter: [0, 0], instanceId: null }] }] });
+  s.terminals = [{ id: "VDD", name: "VDD", netId: "VDD", direction: "input",
+    pins: [{ instanceId: "PV", worldCenter: [3, 1], localCenter: [0, 0] }] }];
+  s.nativeConnectivity.instances.push({ id: "PV", members: ["PV"] });
+  s.nativeConnectivity.ports = [{ id: "VDD", members: ["VDD"], width: 1 }];
+  s.nativeConnectivity.signals.find((g) => g.name === "VDD").ports = [{ id: "VDD", offset: 0 }];
+  const native = await convertNativeSnapshot(s, table(models), { runtime, canvas });
+  const placement = native.report.geometry.ports.find((row) => row.sourcePort === "VDD").placement;
+  assert.equal(placement, "source");
+});

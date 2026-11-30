@@ -406,6 +406,7 @@ export async function convertNativeSnapshot(
   const contacts = new Map<string, string>();
   const pinSources: SourcePin[] = [];
   const mosContacts: MosContact[] = [];
+  const bodyContacts = new Set<string>();
   const sourceNets = new Map(evidence.nets.map((n) => [n.id, n.members]));
   const signalIds = (members: string[]) =>
     members.map((n) => netByName.get(n)!.id);
@@ -482,6 +483,8 @@ export async function convertNativeSnapshot(
             : { id: point, kind: "scalar-pin", instanceId: part.id, pin: target },
       );
       const nativeMos = part.type === "nmos" || part.type === "pmos";
+      if (nativeMos && target === "B")
+        for (const pin of t.pins) bodyContacts.add(stable(pin.worldCenter));
       if (nativeMos && t.pins[0]) {
         mosContacts.push({
           instance: part.id, pin: target, point, nets: signalIds(ns), names: ns,
@@ -543,6 +546,29 @@ export async function convertNativeSnapshot(
       owner: { kind: "net-label", annotationId },
     });
   }
+  // Virtuoso joins a Cell Pin to its Net by name alone. Its free wire ends, by
+  // lane set: each Cell Pin moves onto the nearest one that carries its Net,
+  // so the drawing shows where it connects.
+  const wireEnds = new Map<string, { at: Position; toward: Position; count: number; ns: string[] }>();
+  for (const shape of source.shapes) {
+    if (shape.layer !== "wire" || !["line", "path"].includes(shape.type)) continue;
+    const points = z.array(Point).min(2).safeParse(shape.points);
+    if (!points.success || !shape.netId || !sourceNets.has(shape.netId)) continue;
+    const ns = lanesOf(sourceNets.get(shape.netId)!, shape.id);
+    // A MOS body tie is not where a Cell Pin belongs.
+    const bodyTie = points.data.some((at) => bodyContacts.has(stable(at)));
+    points.data.forEach((at, n) => {
+      const last = n === points.data.length - 1;
+      const k = key(at, ns), row = wireEnds.get(k);
+      const toward = points.data[n === 0 ? 1 : n - 1]!;
+      const count = n === 0 || last ? (bodyTie ? 2 : 1) : 2;
+      wireEnds.set(k, row ? { ...row, count: row.count + count } : { at, toward, ns, count });
+    });
+  }
+  const freeEnds = [...wireEnds].filter(([k, e]) => e.count === 1 && !contacts.has(k));
+  const cellPinStubs = new Set<string>(),
+    movedPins = new Set<string>();
+  const pinStubs: Array<{ point: string; at: Position; toward: Position; ns: string[] }> = [];
   const portGeometry: unknown[] = [];
   for (const t of source.terminals) {
     const rows = evidence.ports.filter((p) => p.sourcePort === t.id);
@@ -565,6 +591,18 @@ export async function convertNativeSnapshot(
       unsupported("Port " + t.name + " needs one OA pin location");
     const ns = rows.map((p) => p.net),
       point = generated("port", t.id);
+    // A pin a source wire already reaches stays as drawn.
+    const near = wireEnds.has(key(world, ns)) ? undefined : freeEnds
+      .filter(([k, e]) => stable(e.ns) === stable(ns) && !contacts.has(k))
+      .sort(([, a], [, b]) =>
+        Math.hypot(a.at[0] - world[0], a.at[1] - world[1]) -
+        Math.hypot(b.at[0] - world[0], b.at[1] - world[1]))[0]?.[1];
+    // The lead points along the stub, towards the circuit.
+    const placed = near ? projectPoint(near.at, scale) : projectPoint(world, scale);
+    const lead = near ? projectPoint(near.toward, scale) : null;
+    const rotation = lead
+      ? lead[0] > placed[0] ? 0 : lead[1] > placed[1] ? 90 : lead[0] < placed[0] ? 180 : 270
+      : orientation.rotation;
     const direction =
       t.direction === "inputOutput"
         ? "inout"
@@ -576,12 +614,16 @@ export async function convertNativeSnapshot(
       kind: "port",
       name: t.name,
       nets: signalIds(ns),
-      at: projectPoint(world, scale),
+      at: placed,
       direction,
-      rotation: orientation.rotation,
-      mirror: orientation.mirror,
+      rotation,
+      mirror: near ? undefined : orientation.mirror,
     });
-    contacts.set(key(world, ns), point);
+    contacts.set(key(near ? near.at : world, ns), point);
+    if (near) {
+      movedPins.add(point);
+      pinStubs.push({ point, at: near.at, toward: near.toward, ns });
+    }
     if(occurrence) bindings.push({instanceId:point,sourceInstanceId:occurrence.id,memberName:occurrence.name,
       pinMap:Object.fromEntries(occurrence.terminals.map(pin=>[pin.name,"P"]))});
     portGeometry.push({
@@ -590,7 +632,8 @@ export async function convertNativeSnapshot(
       marker: marker ?? null,
       source: world,
       figureCenter: t.pins[0]!.worldCenter,
-      projected: projectPoint(world, scale),
+      projected: placed,
+      placement: near ? "stub" : "source",
       instanceId: point,
     });
   }
@@ -608,6 +651,31 @@ export async function convertNativeSnapshot(
     contacts.set(k, id);
     return id;
   }
+  // OA often names one Net on two collinear stubs across a short gap. Join the
+  // far stub to the Cell Pin so the Net reads as one line; the pin names both.
+  const joinedEnds = new Set<string>();
+  for (const pin of pinStubs) {
+    const [ux, uy] = [pin.toward[0] - pin.at[0], pin.toward[1] - pin.at[1]];
+    const length = Math.hypot(ux, uy);
+    const across = freeEnds
+      .filter(([k, e]) => stable(e.ns) === stable(pin.ns) && !contacts.has(k))
+      .map(([k, e]) => {
+        const [vx, vy] = [e.at[0] - pin.at[0], e.at[1] - pin.at[1]];
+        return { k, e, gap: Math.hypot(vx, vy), cross: Math.abs(ux * vy - uy * vx) / length, dot: ux * vx + uy * vy };
+      })
+      .filter((c) => c.cross < 1e-9 && c.dot < 0 && c.gap <= 0.5)
+      .sort((a, b) => a.gap - b.gap)[0];
+    if (!across) continue;
+    const end = wireEnd(across.e.at, pin.ns);
+    joinedEnds.add(end);
+    plan.wires.push({
+      id: generated("pin-join", pin.point),
+      from: pin.point,
+      to: end,
+      nets: signalIds(pin.ns),
+      bends: [],
+    });
+  }
   const physicalPorts = new Set(contacts.values());
   const wireGeometry: SourceWire[] = [];
   for (const shape of source.shapes) {
@@ -623,6 +691,8 @@ export async function convertNativeSnapshot(
       if (from === to)
         unsupported("Wire " + shape.id + " has a zero-length leg");
       const route = generated("wire", shape.id, j);
+      if ([from, to].some((e) => movedPins.has(e) || joinedEnds.has(e)))
+        cellPinStubs.add(route);
       plan.wires.push({ id: route, from, to, nets: signalIds(ns), bends: [] });
       wireGeometry.push({
         route,
@@ -662,6 +732,7 @@ export async function convertNativeSnapshot(
             source,
             scale,
             physicalPorts,
+            cellPinStubs,
             pinSources,
             wireGeometry: wireGeometry.filter(w => !mosBodies.hidden.has(w.route)),
             netByName,

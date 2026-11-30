@@ -324,6 +324,11 @@ function assemble(
       if (!vector && p.name !== first.name)
         invalid("Scalar port must name its Net: " + p.name);
       const terminalId = reserve("terminal-" + digest(p.id).slice(0, 20));
+      // A pin whose lead runs vertically reads its name along the lead, beyond
+      // the circle, so pins on neighbouring stubs keep their names apart.
+      const up = p.rotation === 90,
+        down = p.rotation === 270;
+      const offset: [number, number] = up ? [16, -15] : down ? [16, 15] : [-10, -10];
       doc.instances.push({
         id: p.id,
         type: "port",
@@ -335,11 +340,12 @@ function assemble(
             id: reserve("label-" + digest(p.id).slice(0, 20)),
             kind: "instance-label",
             order: labelOrder++,
-            alignment: "end",
+            alignment: up ? "start" : "end",
+            ...(up || down ? { rotation: 270 } : {}),
             bind: { kind: "cell-terminal-name", terminalId },
             anchor: {
-              offset: [-10, -10],
-              fallback: [p.at[0] - 10, p.at[1] - 10],
+              offset,
+              fallback: [p.at[0] + offset[0], p.at[1] + offset[1]],
             },
           },
         ],

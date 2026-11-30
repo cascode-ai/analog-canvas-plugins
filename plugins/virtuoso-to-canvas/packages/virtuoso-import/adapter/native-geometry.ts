@@ -53,6 +53,8 @@ interface SourceGeometry {
   source: Snapshot;
   scale: number;
   physicalPorts: Set<string>;
+  /** Routes ending on a Cell Pin that stands in for their OA name label. */
+  cellPinStubs?: Set<string>;
   pinSources: SourcePin[];
   wireGeometry: SourceWire[];
   netByName: Map<string, ReadNet>;
@@ -97,6 +99,7 @@ export function drawNativeGeometry(
     source,
     scale,
     physicalPorts,
+    cellPinStubs,
     pinSources,
     wireGeometry,
     netByName,
@@ -269,6 +272,11 @@ export function drawNativeGeometry(
       expected: w.oa.map((x) => projectPoint(x, scale)),
       actual: vertices,
     });
+    // A Cell Pin on this wire's end names it; the OA label it replaces is used.
+    if (cellPinStubs?.has(w.route)) {
+      for (const label of attachedLabels.get(w.route) ?? []) used.add(label.id);
+      continue;
+    }
     const attached = attachedLabels.get(w.route) ?? [];
     const free = [w.from, w.to].some(
       (e) => !physicalPorts.has(e) && degree.get(e) === 1,
