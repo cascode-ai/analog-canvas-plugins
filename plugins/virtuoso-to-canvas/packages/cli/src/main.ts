@@ -400,9 +400,9 @@ async function main() {
       const out=required("out");
       const result=await bindChildProject(await json(input),await json(required("child")),await json(required("settings")),canvas);
       await bundle(out,{"project.icproj.json":encode(result.project),"report.json":encode(result.report)});
-      const {linkedInstances,verifiedCells,verifiedNets,referenceChanges,netlists,movedPinLandings}=result.report;
+      const {childSymbol,linkedInstances,verifiedCells,verifiedNets,referenceChanges,netlists,movedPinLandings}=result.report;
       const status=movedPinLandings.length||netlists.some(n=>n.status!=="ready")?"success_with_warnings":"success";
-      process.stdout.write(encode({ok:true,status,output:path.resolve(out),result:{linkedInstances,verifiedCells,verifiedNets,
+      process.stdout.write(encode({ok:true,status,output:path.resolve(out),result:{childSymbol,linkedInstances,verifiedCells,verifiedNets,
         renamedReferences:referenceChanges.length,movedPins:movedPinLandings.length,netlists:netlists.map(n=>({format:n.format,status:n.status}))}}));
       return;
     }

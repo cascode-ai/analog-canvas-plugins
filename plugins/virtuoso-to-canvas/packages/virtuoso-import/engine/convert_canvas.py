@@ -347,6 +347,8 @@ def convert(data, config, presentation=None):
                     {"instanceId": identity, "pinName": p} for p in pins if p not in connected)
                 representation = rule.get("catalogSymbolId") or ("source artwork" if rule.get("sourceArtwork") else "generic box")
                 report["information"].append(f"{inst['id']}: {representation} calls an external subcircuit; see modelBindings for its implementation")
+            elif "model" in rule:
+                target["netlist"]["binding"] = {"kind": "model", **rule["model"]}
             elif "deviceClass" in rule:
                 target["netlist"]["binding"] = {"kind": "primitive", "deviceClass": rule["deviceClass"]}
             else:

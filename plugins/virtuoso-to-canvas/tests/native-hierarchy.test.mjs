@@ -8,6 +8,9 @@ import { canvas, emptyProject, root, withCanvas } from "./canvas.mjs";
 import { runLocal } from "../dist/packages/canvas-local/index.js";
 import { externalSubcircuitSymbolId } from "../dist/packages/virtuoso-import/adapter/generic-box.js";
 import { bindChildProject } from "../dist/packages/virtuoso-import/adapter/native-hierarchy.js";
+import { convertDesign, loadCatalog } from "../dist/packages/virtuoso-import/adapter/index.js";
+import { prepareMappings } from "../dist/packages/virtuoso-import/core/index.js";
+import { commonSource } from "./common-source.mjs";
 
 const placement = (x, y) => ({
   position: { x, y },
@@ -346,4 +349,57 @@ test("bind-child mounts one editable Cell for every external caller and preserve
     ),
     /Duplicate Cell/,
   );
+});
+
+test("bind-child draws the child Cell with its caller's source symbol, so no pin or wire moves", async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "vc-child-art-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  // A triangle whose origin is its input pin, as Virtuoso symbols often are. The generated
+  // Cell box is centred on its origin, so it would move both pins.
+  const source = commonSource();
+  const buffer = source.instances.find((i) => i.id === "X1"),
+    master = source.symbols.find((m) => m.id === "buffer-symbol");
+  buffer.position = [0.375, 0.375];
+  buffer.transform = [buffer.position, "R0", 1];
+  for (const [n, t] of master.terminals.entries()) t.pins[0].worldCenter = t.pins[0].localCenter = [0.75 * n, 0];
+  master.bbox = [[0, -0.125], [0.75, 0.125]];
+  master.shapes = [
+    { id: "body", layer: "device", type: "polygon", points: [[0.125, -0.125], [0.125, 0.125], [0.625, 0]] },
+    { id: "in", layer: "device", type: "line", points: [[0, 0], [0.125, 0]] },
+    { id: "out", layer: "device", type: "line", points: [[0.625, 0], [0.75, 0]] },
+  ];
+  const runtime = { root };
+  const builtin = JSON.parse(await fs.readFile(path.join(root, "rules/builtin/mappings.json"), "utf8"));
+  const mapping = prepareMappings(source, builtin, await loadCatalog(runtime)).settings;
+  const parent = (await convertDesign(source, mapping, { runtime, canvas })).canvasProject;
+  const top = parent.documents[0];
+  const caller = top.instances.find((i) => i.name === "X1");
+  assert.match(caller.type, /^virtuoso-source-/, "the parent draws X1 with its source artwork");
+
+  const leaf = emptyProject("buffer"),
+    body = leaf.documents[0];
+  body.instances.push({
+    id: "RLoad", reference: "RLoad", symbolId: "resistor", placement: placement(0, 0),
+    netlist: { parameters: { value: "1k" }, binding: { kind: "primitive", deviceClass: "resistor" } },
+  });
+  for (const [name, direction, pin, x] of [["A", "input", "1", 0], ["Y", "output", "2", 120]])
+    body.nets.push({
+      id: "net-" + name,
+      terminals: [port(body, "P" + name, name, direction, "net-" + name, x), { instanceId: "RLoad", pinName: pin }],
+    });
+  const child = (await canonical(dir, "child", leaf)).project;
+
+  const bound = await bindChildProject(parent, child, { version: 1, instanceIds: [caller.id] }, canvas);
+  assert.deepEqual(bound.report.movedPinLandings, []);
+  const after = bound.project.documents.find((d) => d.id === top.id);
+  assert.deepEqual(after.routes, top.routes);
+  assert.deepEqual(after.junctions, top.junctions);
+  const cell = bound.project.documents.find((d) => d.id === child.topDocumentId);
+  assert.deepEqual(
+    cell.presentation.cellSymbol.artwork.symbol.primitives.find((p) => p.kind === "polygon").points,
+    [{ x: 20, y: 20 }, { x: 20, y: -20 }, { x: 100, y: 0 }],
+  );
+  const rebound = after.instances.find((i) => i.id === caller.id);
+  assert.match(rebound.type, /^hierarchical-symbol-/);
+  assert.equal((rebound.target ?? bound.project.defaults.instancesByType[rebound.type].target).childDocumentId, cell.id);
 });

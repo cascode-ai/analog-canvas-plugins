@@ -32,7 +32,25 @@ const box = z.looseObject({
     .array(z.looseObject({ terminalId: id, side: id, offset: z.number() }))
     .optional(),
 });
-const component = z.looseObject({ symbol: z.looseObject({ id }) });
+const component = z.looseObject({
+  symbol: z.looseObject({ id }),
+  circuitBinding: z
+    .looseObject({
+      definitionId: id,
+      terminals: z.array(
+        z.union([
+          z.strictObject({ terminalId: id, pinName: id }),
+          z.strictObject({ terminalId: id, supply: z.enum(["VDD", "VSS"]) }),
+        ]),
+      ),
+    })
+    .optional(),
+});
+type PinTarget = { pinName: string } | { supply: "VDD" | "VSS" };
+interface Artwork {
+  symbol: unknown;
+  pinMap: Record<string, PinTarget>;
+}
 const part = z.looseObject({
   id,
   type: id,
@@ -300,12 +318,88 @@ function interfaceOf(rows: Array<z.infer<typeof terminal>>, where: string) {
   return rows.map((t) => stable([t.name, t.direction])).sort();
 }
 
+// A portable Project writes symbol points as [x, y]; the Symbol JSON that
+// set-cell-symbol-artwork reads writes them as {x, y}.
+const pointKeys = new Set(["at", "from", "to", "center", "preferredLanding"]);
+function symbolJson(value: unknown, key = ""): unknown {
+  const point = (p: unknown) =>
+    Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number")
+      ? { x: p[0], y: p[1] }
+      : symbolJson(p);
+  if (Array.isArray(value))
+    return key === "points" ? value.map(point) : value.map((v) => symbolJson(v));
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([k, v]) => [
+      k,
+      pointKeys.has(k) ? point(v) : symbolJson(v, k),
+    ]),
+  );
+}
+
+// A caller drawn with the master's source artwork keeps it: the child Cell
+// takes the same symbol, so every caller pin stays where the source put it.
+function callerArtwork(
+  parent: Project,
+  uses: Map<string, Set<string>>,
+  ids: Set<string>,
+): Artwork | undefined {
+  const found = new Map<string, Artwork>();
+  let generated = false;
+  for (const c of parent.documents)
+    for (const instanceId of uses.get(c.id) ?? []) {
+      const type = c.instances.find((i) => i.id === instanceId)!.type;
+      const drawn = parent.componentDefinitions.find(
+        (d) =>
+          d.symbol.id === type &&
+          ids.has(d.circuitBinding?.definitionId ?? ""),
+      );
+      if (!drawn) {
+        generated = true;
+        continue;
+      }
+      const binding = drawn.circuitBinding!;
+      const terminals = parent.externalSubcircuitDefinitions.find(
+        (d) => d.id === binding.definitionId,
+      )!.terminals;
+      const pinMap: Record<string, PinTarget> = {};
+      for (const row of binding.terminals) {
+        const { terminalId, ...target } = row;
+        const name =
+          terminals.find((t) => t.id === terminalId)?.name ??
+          invalid("Unknown terminal in symbol " + drawn.symbol.id);
+        if ("pinName" in target && target.pinName !== name)
+          invalid(
+            "Symbol " +
+              drawn.symbol.id +
+              " draws Cell Pin " +
+              name +
+              " as pin " +
+              target.pinName +
+              "; Canvas renames block pins to their Cell Pins",
+          );
+        pinMap[name] = target;
+      }
+      const { id: _id, name: _name, ...shape } = drawn.symbol;
+      found.set(stable([shape, pinMap]), {
+        symbol: symbolJson(drawn.symbol),
+        pinMap,
+      });
+    }
+  if (found.size + (generated ? 1 : 0) > 1)
+    invalid(
+      "Callers of the selected masters are drawn with different symbols; bind them to separate child Cells",
+    );
+  return [...found.values()][0];
+}
+
 // Request the release's generated hierarchical block. The real child body is
-// merged separately; only its formal interface and layout affect this symbol.
+// merged separately; only its formal interface, layout and artwork affect it.
 async function nativeCellSample(
   input: unknown,
   canvas: CanvasMcp,
   symbolLibrary: unknown,
+  artwork?: Artwork,
 ) {
   const child = doc.parse(input);
   interfaceOf(child.netlist.terminals, child.name);
@@ -339,7 +433,7 @@ async function nativeCellSample(
   stub.name = child.name;
   Object.assign(stub.presentation, {
     grid: child.presentation.grid ?? 10,
-    cellSymbol: child.presentation.cellSymbol,
+    cellSymbol: artwork ? undefined : child.presentation.cellSymbol,
   });
   for (const [n, t] of child.netlist.terminals.entries()) {
     const p = "marker-" + n,
@@ -387,6 +481,24 @@ async function nativeCellSample(
     canvas,
     seed,
     [
+      ...(artwork
+        ? [
+            {
+              tool: "circuit_selection",
+              args: {
+                documentId: stub.id,
+                actions: [
+                  {
+                    kind: "set-cell-symbol-artwork",
+                    symbolMode: "custom",
+                    artworkText: JSON.stringify(artwork.symbol),
+                    pinMap: artwork.pinMap,
+                  },
+                ],
+              },
+            },
+          ]
+        : []),
       {
         tool: "circuit_place",
         args: {
@@ -413,7 +525,9 @@ async function nativeCellSample(
   const definition =
     sample.componentDefinitions.find((c) => c.symbol.id === occurrence.type) ??
     invalid("Canvas did not export its native hierarchical symbol");
-  return { sample, parent, occurrence, definition };
+  const cellSymbol = sample.documents.find((c) => c.id === stub.id)
+    ?.presentation.cellSymbol;
+  return { sample, parent, occurrence, definition, cellSymbol };
 }
 
 export async function captureNativeCellComponent(
@@ -622,6 +736,21 @@ export async function bindChildProject(
     );
   const byName = new Map(root.netlist.terminals.map((t) => [t.name, t.id])),
     ports = interfaceOf(root.netlist.terminals, root.name);
+  const uses = new Map<string, Set<string>>();
+  const hit = new Set<string>();
+  for (const c of parent.documents)
+    for (const i of c.instances) {
+      const t = i.target;
+      if (
+        t?.kind !== "external-subcircuit" ||
+        !t.definitionId ||
+        !ids.has(t.definitionId)
+      )
+        continue;
+      hit.add(t.definitionId);
+      if (!uses.has(c.id)) uses.set(c.id, new Set());
+      uses.get(c.id)!.add(i.id);
+    }
   let presentation: Box | undefined;
   for (const id of ids) {
     const d =
@@ -631,6 +760,12 @@ export async function bindChildProject(
       invalid("Cell Pin names or directions disagree with " + d.name);
     if (!same(d.formalParameters, root.netlist.formalParameters))
       invalid("Formal parameters disagree with " + d.name);
+  }
+  if (hit.size !== ids.size)
+    invalid("One or more selected external masters have no callers");
+  const artwork = callerArtwork(parent, uses, ids);
+  for (const id of artwork ? [] : ids) {
+    const d = parent.externalSubcircuitDefinitions.find((d) => d.id === id)!;
     if (!d.presentation) continue;
     const next = structuredClone(d.presentation),
       pins = new Map(d.terminals.map((t) => [t.id, t.name]));
@@ -664,23 +799,6 @@ export async function bindChildProject(
     )
   )
     invalid("Child Cell already has a conflicting symbol layout");
-  const uses = new Map<string, Set<string>>();
-  const hit = new Set<string>();
-  for (const c of parent.documents)
-    for (const i of c.instances) {
-      const t = i.target;
-      if (
-        t?.kind !== "external-subcircuit" ||
-        !t.definitionId ||
-        !ids.has(t.definitionId)
-      )
-        continue;
-      hit.add(t.definitionId);
-      if (!uses.has(c.id)) uses.set(c.id, new Set());
-      uses.get(c.id)!.add(i.id);
-    }
-  if (hit.size !== ids.size)
-    invalid("One or more selected external masters have no callers");
   const referenceChanges = parent.documents.flatMap((c) =>
     uses.has(c.id) ? renameCallers(c, uses.get(c.id)!) : [],
   );
@@ -706,9 +824,20 @@ export async function bindChildProject(
       cellPortTuples(c),
     ]),
   );
-  root.presentation.cellSymbol = presentation ?? root.presentation.cellSymbol;
-  const sample = await nativeCellSample(root, canvas, parent.symbolLibrary),
+  const prior = root.presentation.cellSymbol;
+  root.presentation.cellSymbol = presentation ?? prior;
+  const sample = await nativeCellSample(
+      root,
+      canvas,
+      parent.symbolLibrary,
+      artwork,
+    ),
     definition = sample.definition;
+  if (artwork) {
+    if (prior && !same(prior, sample.cellSymbol))
+      invalid("Child Cell already has a conflicting symbol layout");
+    root.presentation.cellSymbol = sample.cellSymbol;
+  }
   const reanchoredJunctions = await reanchorCallers(
     parent,
     uses,
@@ -843,11 +972,17 @@ export async function bindChildProject(
     if (!same(before, position))
       moved.push({ pin: JSON.parse(key), before, after: position ?? null });
   }
+  if (artwork && moved.length)
+    invalid(
+      "Canvas moved caller pins drawn with their source symbol: " +
+        JSON.stringify(moved.map((m) => m.pin)),
+    );
   return {
     project: saved.project,
     report: {
       canvasMcp: canvas.version,
       childDocumentId: root.id,
+      childSymbol: artwork ? "caller-artwork" : "cell-block",
       linkedInstances: count,
       referenceChanges,
       reanchoredJunctions,

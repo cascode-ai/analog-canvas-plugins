@@ -25,6 +25,7 @@ export const DeviceRuleSchema = z.union([
     omitPins: z.array(z.string().min(1)).default([]),
     externalSimulator: z.string().min(1).optional(),
     externalName: z.string().min(1).optional(),
+    model: z.string().min(1).max(128).optional(),
   }),
 ]);
 export const MappingTableSchema = z.strictObject({
@@ -64,6 +65,7 @@ function checkRule(
     if (Object.keys(rule.pins).length || Object.keys(rule.parameters).length || rule.omitPins.length)
       throw new BackendError('INVALID_BOX_MAPPING', 'Automatic boxes retain all original pins; pin, omit and parameter maps are not supported');
     if (item.pinNames.length > 128) throw new BackendError('BOX_PIN_LIMIT', deviceKey(item.master));
+    if (rule.model) throw new BackendError('INVALID_MODEL_MAPPING', 'A box calls a subcircuit; name it with externalName');
     return;
   }
   const omitted = new Set(rule.omitPins);
@@ -80,6 +82,7 @@ function checkRule(
     parameters: rule.parameters,
     externalSimulator: rule.externalSimulator,
     externalName: rule.externalName,
+    model: rule.model,
   };
   let deviceError: BackendError | undefined;
   try {
@@ -167,6 +170,7 @@ export function prepareMappings(
                   parameters: rule.parameters,
                   ...(rule.externalSimulator ? {externalSimulator:rule.externalSimulator} : {}),
                   ...(rule.externalName ? {externalName:rule.externalName} : {}),
+                  ...(rule.model ? {model:rule.model} : {}),
                 },
               },
             ];
@@ -349,6 +353,7 @@ export function projectMappings(
           parameters: rule.parameters,
           ...(rule.externalSimulator ? {externalSimulator:rule.externalSimulator} : {}),
           ...(rule.externalName ? {externalName:rule.externalName} : {}),
+          ...(rule.model ? {model:rule.model} : {}),
         });
       }
     }

@@ -78,8 +78,8 @@ function canvasSymbol(table: CanvasSymbolTable, id: string) {
 // Target symbols the converter maps to; their pins and parameters come from Canvas.
 const supported = [
   ...nativeGates.map(id=>({id})),
-  { id: "nmos" },
-  { id: "pmos" },
+  { id: "nmos", modelClass: "mos" },
+  { id: "pmos", modelClass: "mos" },
   { id: "npn" },
   { id: "pnp" },
   { id: "resistor", deviceClass: "resistor" },
@@ -318,6 +318,7 @@ export async function convertDesign(
         ]),
       ),
       ...(spec?.deviceClass ? { deviceClass: spec.deviceClass } : {}),
+      ...(mapping.model ? { model: { deviceClass: spec!.modelClass, name: mapping.model } } : {}),
       ...gates.instances[i.id],
       ...(boxes.instances[i.id] ? {externalDefinitionId:boxes.instances[i.id]!.definitionId, masterLabel:boxes.instances[i.id]!.label,
         sourceArtwork:boxes.instances[i.id]!.sourceArtwork} : {}),
@@ -486,7 +487,7 @@ export async function convertDesign(
       warnings,
       resultStatus: status,
       warningSummary,
-      backendVersion: "0.2.0-rc.2",
+      backendVersion: "0.2.0-rc.3",
       engine: "isolated-python-compatibility",
       projectFileVersion: check ? check.project.schemaVersion : written.schemaVersion,
       canvasCheck: check ? {canvasMcp: options.canvas!.version, status: "passed"} :
