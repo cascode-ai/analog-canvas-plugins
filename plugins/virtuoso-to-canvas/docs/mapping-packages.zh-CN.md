@@ -23,6 +23,8 @@
 
 `库名/cell名` 是器件分类键，与 view、实例参数值、模型证据无关。名称区分大小写。`pins`、`parameters` 左侧为源名称，右侧为目标名称；参数不进行表达式执行或单位转换；不是 SPICE 数值的取值（如设计变量 `Rload`）写成 Canvas 的表达式 `{Rload}`。未映射的参数不进入绘图结果，原快照不变。
 
+`nmos` 和 `pmos` 规则可以写 `model`，例如 `"model": "nch_lvt"`。该器件的所有实例都绑定到这个模型名，离线转换也会写入。不写 `model` 时不绑定，Canvas 报 `MISSING_MODEL_TARGET`，只影响网表。其他符号写 `model` 报 `INVALID_MODEL_MAPPING`；方框和逻辑门调用的子电路用 `externalName` 命名。
+
 ## 当前能转换的标准符号
 
 在 `catalog` 的 `result.symbols` 或准备结果 `catalog.json` 的 `symbols` 中选择 `conversion: "supported"` 的条目，按其 `pins` 和 `mappingParameters` 填写目标名称。例如 `resistor` 的引脚为 `1` 和 `2`，阻值参数为 `value`。目录来自此版本锁定的 Canvas MCP。另支持 `{ "symbol": "generic-box" }`，使用原生外部子电路方框，无需填写引脚映射。方框规则也可以写 `externalName` 和 `externalSimulator`，含义与下面的逻辑门相同。

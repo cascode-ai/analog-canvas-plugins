@@ -5,14 +5,14 @@
   "kind": "eda",
   "runsIn": "Cadence Virtuoso, with Node.js 24 and Python 3.9 on the host or on your own machine",
   "worksWith": {
-    "project-file": "87",
+    "project-file": "89",
     "agent-api": "3.0",
     "eda-source": "2"
   },
   "maintainers": [
     "chenzc24"
   ],
-  "version": "0.2.0-rc.2",
+  "version": "0.2.0-rc.3",
   "build": {
     "runtime": "node",
     "build": "npm ci --no-audit --no-fund && npm run build",

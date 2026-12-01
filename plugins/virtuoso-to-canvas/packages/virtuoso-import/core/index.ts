@@ -258,6 +258,8 @@ export function validateMapping(
   const isGate = nativeGates.includes(mapping.symbol);
   if ((mapping.externalSimulator || mapping.externalName) && !isGate)
     throw new BackendError('INVALID_EXTERNAL_MAPPING', 'externalSimulator and externalName apply to external gate mappings');
+  if (mapping.model && !target.modelClass)
+    throw new BackendError('INVALID_MODEL_MAPPING', `model applies to MOS mappings, not ${mapping.symbol}`);
   const required = isGate && gateVariant(targets) === 'signal-pins'
     ? target.pins.filter(pin => pin !== 'VDD' && pin !== 'VSS') : target.pins;
   if (

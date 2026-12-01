@@ -61,7 +61,7 @@ function captured(definition: ExternalSubcircuitDefinition, layout: BlockSymbol,
     pins: layout.pins.map((pin) => ({
       ...pin,
       role: 'hierarchical-port',
-      presentation: { visibility: 'visible' },
+      presentation: { visibility: 'visible' } as { visibility: string; showName?: boolean; leadLength?: number },
     })),
     primitives,
     variants: [],
@@ -199,7 +199,32 @@ export function sourceArtwork(
     return fallback('invalid-source-bounds');
   const id = 'virtuoso-source-' + digest([definition.id, primitives, pins]).slice(0, 24);
   const layout = { ...box, id, viewBox: bounds, bounds, pins };
-  return { layout, component: captured(definition, layout, primitives), shapes, reason: 'source-artwork' };
+  const component = captured(definition, layout, primitives);
+  // Virtuoso shows a pin's name where the master labels it on the pin layer, so a
+  // block reads which outside Net meets which pin inside. Canvas draws it past the lead.
+  const labelled = new Set(master.shapes.flatMap((raw) => {
+    const label = z.object({ layer: z.literal('pin'), type: z.literal('label'), text: z.string(),
+      visible: z.boolean().nullish() }).safeParse(raw);
+    return label.success && label.data.visible !== false ? [label.data.text] : [];
+  }));
+  for (const pin of component.symbol.pins) {
+    if (!labelled.has(pin.name)) continue;
+    const lead = primitives.flatMap((primitive) => {
+      if (primitive.kind !== 'line') return [];
+      const ends = [primitive.from, primitive.to];
+      const at = ends.findIndex((e) => Math.hypot(e.x - pin.at.x, e.y - pin.at.y) <= 1);
+      if (at < 0) return [];
+      const other = ends[1 - at]!;
+      return [Math.round(Math.hypot(other.x - pin.at.x, other.y - pin.at.y))];
+    });
+    Object.assign(pin.presentation, { showName: true, leadLength: Math.max(0, ...lead) });
+  }
+  master.shapes.forEach((raw, index) => {
+    const label = z.object({ layer: z.literal('pin'), type: z.literal('label'), text: z.string() }).safeParse(raw);
+    if (label.success && component.symbol.pins.some((pin) => pin.name === label.data.text && pin.presentation.showName))
+      Object.assign(shapes[index]!, { status: 'preserved', reason: 'source-pin-name' });
+  });
+  return { layout, component, shapes, reason: 'source-artwork' };
 }
 
 function boxPrimitives(layout: ExternalSubcircuitDefinition, box: BlockSymbol) {

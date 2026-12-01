@@ -1,7 +1,7 @@
 {
   "format": "virtuoso-to-canvas.canvas-symbols.v1",
   "generatedFrom": {
-    "canvasMcp": "0.17.131",
+    "canvasMcp": "0.17.135",
     "resource": "analog-canvas://catalog/builtins",
     "catalog": {
       "schemaVersion": 2,

@@ -29,6 +29,7 @@ import { planMosBodies, drawMosBodies, type MosContact } from "./native-bulk.js"
 import { convertDesign, type Runtime } from "./index.js";
 import {
   convertNativeConnectivity,
+  NativeProjectVersionSchema,
   nextLabelOrder,
   type NativePlan,
   type ReadNet,
@@ -173,6 +174,65 @@ const placedCell = z.looseObject({
   junctions: z.array(z.unknown()),
 });
 
+// A vector master pin keeps one pin on its block: the external terminal becomes a
+// bus whose members follow the OA member order, shared by every instance of the
+// master, and the block's source artwork draws it as one bus pin.
+function declareBusTerminals(
+  project: any,
+  vectorPins: Array<{ instanceId: string; pin: string; members: string[] }>,
+  partOf: (sourceId: string) => { id: string; type: string } | undefined,
+  mappingBySource: Map<string, Record<string, string>>,
+) {
+  const memberPins = new Map<string, { pinName: string; memberId: string }>();
+  const busMembers = new Map<string, string[]>();
+  for (const p of vectorPins) {
+    const where = p.instanceId + "." + p.pin;
+    const part: any = partOf(p.instanceId);
+    const target =
+      part?.target ?? project.defaults?.instancesByType?.[part?.type]?.target;
+    if (target?.kind !== "external-subcircuit")
+      unsupported(
+        "Vector master pin " + where + " needs a box or source artwork, which call an external subcircuit",
+      );
+    const pinName = mappingBySource.get(p.instanceId)?.[p.pin];
+    const definition = (project.externalSubcircuitDefinitions ?? []).find(
+      (d: { id: string }) => d.id === target.definitionId,
+    );
+    const terminal = definition?.terminals.find(
+      (t: { name: string }) => t.name === pinName,
+    );
+    if (!pinName || !terminal)
+      unsupported("Missing external terminal for vector master pin " + where);
+    const members = p.members.map((name, n) => ({
+      id: generated("member", definition.id, terminal.id, String(n)),
+      name,
+    }));
+    if (terminal.signal && stable(terminal.signal.members) !== stable(members))
+      unsupported(
+        "Instances of " + definition.name + " disagree on the members of " + pinName,
+      );
+    terminal.signal = { members };
+    for (const component of project.componentDefinitions ?? []) {
+      if (component.circuitBinding?.definitionId !== definition.id) continue;
+      for (const row of component.circuitBinding.terminals)
+        if (row.terminalId === terminal.id && row.pinName) {
+          const drawn = component.symbol.pins.find(
+            (x: { name: string }) => x.name === row.pinName,
+          );
+          if (drawn) drawn.signalMembers = members;
+        }
+    }
+    busMembers.set(stable([p.instanceId, p.pin]), members.map((m) => m.id));
+    p.members.forEach((name, n) =>
+      memberPins.set(stable([p.instanceId, name]), {
+        pinName,
+        memberId: members[n]!.id,
+      }),
+    );
+  }
+  return { memberPins, busMembers };
+}
+
 /** Map each source master once and reconstruct native member nets directly from OA evidence. */
 export async function convertNativeSnapshot(
   input: unknown,
@@ -188,14 +248,17 @@ export async function convertNativeSnapshot(
   const source = validateSnapshot(input),
     evidence = readNativeConnectivity(source);
   for (const p of source.nativeConnectivity!.pins)
-    if (p.members.length !== 1 || p.members[0] !== p.pin)
+    if (p.members.length === 1 && p.members[0] !== p.pin)
       unsupported(
-        "Map vector master pin " +
+        "Map aliased master pin " +
           p.instanceId +
           "." +
           p.pin +
           " to an explicit scalar interface before importing",
       );
+  const vectorPins = source.nativeConnectivity!.pins.filter(
+    (p) => p.members.length > 1,
+  );
   const portMarkers = new Set(
     source.terminals.flatMap((t) =>
       t.pins.flatMap((p) => (p.instanceId ? [p.instanceId] : [])),
@@ -285,8 +348,8 @@ export async function convertNativeSnapshot(
     }
   }
   const project = await upgradeTemplate(template.project, options.canvas);
-  if (project.schemaVersion !== 87)
-    unsupported("Expected Canvas Project schema 87 for native connectivity");
+  if (!NativeProjectVersionSchema.safeParse(project.schemaVersion).success)
+    unsupported("Expected Canvas Project schema 87, 88 or 89 for native connectivity");
   const doc = placedCell.parse(
     project.documents.find(
       (d: { id: string }) => d.id === project.topDocumentId,
@@ -316,6 +379,12 @@ export async function convertNativeSnapshot(
     .parse(template.report.mapping).rules;
   const bySource = new Map(placements.map((p) => [p.sourceId, p.targetId]));
   const mappingBySource = new Map(rules.map((p) => [p.instanceId, p.pins]));
+  const { memberPins, busMembers } = declareBusTerminals(
+    project,
+    vectorPins,
+    (sourceId) => byId.get(bySource.get(sourceId) ?? ""),
+    mappingBySource,
+  );
   const sourceGroups = new Map(
     evidence.instances.map((g) => [g.id, g.members]),
   );
@@ -338,6 +407,7 @@ export async function convertNativeSnapshot(
   const contacts = new Map<string, string>();
   const pinSources: SourcePin[] = [];
   const mosContacts: MosContact[] = [];
+  const bodyContacts = new Set<string>();
   const sourceNets = new Map(evidence.nets.map((n) => [n.id, n.members]));
   const signalIds = (members: string[]) =>
     members.map((n) => netByName.get(n)!.id);
@@ -401,12 +471,21 @@ export async function convertNativeSnapshot(
       if (!t.netId) continue;
       const ns = lanesOf(sourceNets.get(t.netId)!, i.id + "." + t.name);
       const point = generated("contact", i.id, t.name);
+      const bus = busMembers.get(stable([i.id, t.name]));
+      if (bus && bus.length !== ns.length)
+        unsupported(
+          "Bus pin " + i.id + "." + t.name + " needs one distinct Net per member",
+        );
       plan.points.push(
         groupId
           ? { id: point, kind: "array-pin", arrayId: groupId, pin: target }
-          : { id: point, kind: "scalar-pin", instanceId: part.id, pin: target },
+          : bus
+            ? { id: point, kind: "bus-pin", instanceId: part.id, pin: target, members: bus }
+            : { id: point, kind: "scalar-pin", instanceId: part.id, pin: target },
       );
       const nativeMos = part.type === "nmos" || part.type === "pmos";
+      if (nativeMos && target === "B")
+        for (const pin of t.pins) bodyContacts.add(stable(pin.worldCenter));
       if (nativeMos && t.pins[0]) {
         mosContacts.push({
           instance: part.id, pin: target, point, nets: signalIds(ns), names: ns,
@@ -424,12 +503,18 @@ export async function convertNativeSnapshot(
   for (const p of evidence.endpoints) {
     if (p.net === null || portMarkers.has(p.sourceInstance)) continue;
     const instanceId = memberIds.get(p.instance)!,
-      pinName = mappingBySource.get(p.sourceInstance)![p.pin]!;
-    netByName.get(p.net)!.terminals.push({ instanceId, pinName });
+      member = memberPins.get(stable([p.sourceInstance, p.pin]));
+    netByName.get(p.net)!.terminals.push(
+      member
+        ? { instanceId, pinName: member.pinName, memberId: member.memberId }
+        : { instanceId, pinName: mappingBySource.get(p.sourceInstance)![p.pin]! },
+    );
   }
   let order = nextLabelOrder(doc);
+  const portSignals = new Set(evidence.ports.map((p) => p.net));
   for (const n of netByName.values()) {
-    if (!n.terminals.length)
+    // A Cell Pin that no device uses keeps its own Net, anchored on its marker.
+    if (!n.terminals.length && !portSignals.has(n.name))
       unsupported(
         "Net " +
           n.name +
@@ -437,7 +522,10 @@ export async function convertNativeSnapshot(
       );
     const endpoints = n.terminals.map((t) => ({
       terminal: [t.instanceId, t.pinName],
+      ...(t.memberId ? { memberId: t.memberId } : {}),
     }));
+    // The Cell Pin, placed later, names and anchors a Net only it uses.
+    if (!endpoints.length) continue;
     doc.nets.push({ id: n.id, at: endpoints[0] });
     if (endpoints.length > 1) doc.connections.unrouted.push(endpoints);
     const annotationId = generated("label", n.name);
@@ -459,6 +547,29 @@ export async function convertNativeSnapshot(
       owner: { kind: "net-label", annotationId },
     });
   }
+  // Virtuoso joins a Cell Pin to its Net by name alone. Its free wire ends, by
+  // lane set: each Cell Pin moves onto the nearest one that carries its Net,
+  // so the drawing shows where it connects.
+  const wireEnds = new Map<string, { at: Position; toward: Position; count: number; ns: string[] }>();
+  for (const shape of source.shapes) {
+    if (shape.layer !== "wire" || !["line", "path"].includes(shape.type)) continue;
+    const points = z.array(Point).min(2).safeParse(shape.points);
+    if (!points.success || !shape.netId || !sourceNets.has(shape.netId)) continue;
+    const ns = lanesOf(sourceNets.get(shape.netId)!, shape.id);
+    // A MOS body tie is not where a Cell Pin belongs.
+    const bodyTie = points.data.some((at) => bodyContacts.has(stable(at)));
+    points.data.forEach((at, n) => {
+      const last = n === points.data.length - 1;
+      const k = key(at, ns), row = wireEnds.get(k);
+      const toward = points.data[n === 0 ? 1 : n - 1]!;
+      const count = n === 0 || last ? (bodyTie ? 2 : 1) : 2;
+      wireEnds.set(k, row ? { ...row, count: row.count + count } : { at, toward, ns, count });
+    });
+  }
+  const freeEnds = [...wireEnds].filter(([k, e]) => e.count === 1 && !contacts.has(k));
+  const cellPinStubs = new Set<string>(),
+    movedPins = new Set<string>();
+  const pinStubs: Array<{ point: string; at: Position; toward: Position; ns: string[] }> = [];
   const portGeometry: unknown[] = [];
   for (const t of source.terminals) {
     const rows = evidence.ports.filter((p) => p.sourcePort === t.id);
@@ -481,6 +592,18 @@ export async function convertNativeSnapshot(
       unsupported("Port " + t.name + " needs one OA pin location");
     const ns = rows.map((p) => p.net),
       point = generated("port", t.id);
+    // A pin a source wire already reaches stays as drawn.
+    const near = wireEnds.has(key(world, ns)) ? undefined : freeEnds
+      .filter(([k, e]) => stable(e.ns) === stable(ns) && !contacts.has(k))
+      .sort(([, a], [, b]) =>
+        Math.hypot(a.at[0] - world[0], a.at[1] - world[1]) -
+        Math.hypot(b.at[0] - world[0], b.at[1] - world[1]))[0]?.[1];
+    // The lead points along the stub, towards the circuit.
+    const placed = near ? projectPoint(near.at, scale) : projectPoint(world, scale);
+    const lead = near ? projectPoint(near.toward, scale) : null;
+    const rotation = lead
+      ? lead[0] > placed[0] ? 0 : lead[1] > placed[1] ? 90 : lead[0] < placed[0] ? 180 : 270
+      : orientation.rotation;
     const direction =
       t.direction === "inputOutput"
         ? "inout"
@@ -492,12 +615,16 @@ export async function convertNativeSnapshot(
       kind: "port",
       name: t.name,
       nets: signalIds(ns),
-      at: projectPoint(world, scale),
+      at: placed,
       direction,
-      rotation: orientation.rotation,
-      mirror: orientation.mirror,
+      rotation,
+      mirror: near ? undefined : orientation.mirror,
     });
-    contacts.set(key(world, ns), point);
+    contacts.set(key(near ? near.at : world, ns), point);
+    if (near) {
+      movedPins.add(point);
+      pinStubs.push({ point, at: near.at, toward: near.toward, ns });
+    }
     if(occurrence) bindings.push({instanceId:point,sourceInstanceId:occurrence.id,memberName:occurrence.name,
       pinMap:Object.fromEntries(occurrence.terminals.map(pin=>[pin.name,"P"]))});
     portGeometry.push({
@@ -506,7 +633,8 @@ export async function convertNativeSnapshot(
       marker: marker ?? null,
       source: world,
       figureCenter: t.pins[0]!.worldCenter,
-      projected: projectPoint(world, scale),
+      projected: placed,
+      placement: near ? "stub" : "source",
       instanceId: point,
     });
   }
@@ -524,6 +652,31 @@ export async function convertNativeSnapshot(
     contacts.set(k, id);
     return id;
   }
+  // OA often names one Net on two collinear stubs across a short gap. Join the
+  // far stub to the Cell Pin so the Net reads as one line; the pin names both.
+  const joinedEnds = new Set<string>();
+  for (const pin of pinStubs) {
+    const [ux, uy] = [pin.toward[0] - pin.at[0], pin.toward[1] - pin.at[1]];
+    const length = Math.hypot(ux, uy);
+    const across = freeEnds
+      .filter(([k, e]) => stable(e.ns) === stable(pin.ns) && !contacts.has(k))
+      .map(([k, e]) => {
+        const [vx, vy] = [e.at[0] - pin.at[0], e.at[1] - pin.at[1]];
+        return { k, e, gap: Math.hypot(vx, vy), cross: Math.abs(ux * vy - uy * vx) / length, dot: ux * vx + uy * vy };
+      })
+      .filter((c) => c.cross < 1e-9 && c.dot < 0 && c.gap <= 0.5)
+      .sort((a, b) => a.gap - b.gap)[0];
+    if (!across) continue;
+    const end = wireEnd(across.e.at, pin.ns);
+    joinedEnds.add(end);
+    plan.wires.push({
+      id: generated("pin-join", pin.point),
+      from: pin.point,
+      to: end,
+      nets: signalIds(pin.ns),
+      bends: [],
+    });
+  }
   const physicalPorts = new Set(contacts.values());
   const wireGeometry: SourceWire[] = [];
   for (const shape of source.shapes) {
@@ -539,6 +692,8 @@ export async function convertNativeSnapshot(
       if (from === to)
         unsupported("Wire " + shape.id + " has a zero-length leg");
       const route = generated("wire", shape.id, j);
+      if ([from, to].some((e) => movedPins.has(e) || joinedEnds.has(e)))
+        cellPinStubs.add(route);
       plan.wires.push({ id: route, from, to, nets: signalIds(ns), bends: [] });
       wireGeometry.push({
         route,
@@ -578,6 +733,7 @@ export async function convertNativeSnapshot(
             source,
             scale,
             physicalPorts,
+            cellPinStubs,
             pinSources,
             wireGeometry: wireGeometry.filter(w => !mosBodies.hidden.has(w.route)),
             netByName,

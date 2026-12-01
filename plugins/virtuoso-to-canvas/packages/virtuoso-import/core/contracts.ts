@@ -119,6 +119,7 @@ export const MappingSchema = z.strictObject({
   parameters: StringMap,
   externalSimulator: z.string().min(1).optional(),
   externalName: z.string().min(1).optional(),
+  model: z.string().min(1).max(128).optional(),
 });
 export type Mapping = z.infer<typeof MappingSchema>;
 const DiagnosticSchema = z.strictObject({
@@ -238,6 +239,8 @@ export interface SymbolSpec {
   pins: string[];
   parameters: string[];
   deviceClass?: string;
+  /** The device class of a model a rule's `model` binds. */
+  modelClass?: string;
 }
 export type Catalog = readonly SymbolSpec[];
 export interface OperationOptions {

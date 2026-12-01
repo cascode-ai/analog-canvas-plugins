@@ -328,3 +328,21 @@ test('older snapshots with missing geometry or a nested-master warning fall back
     assert.deepEqual([item.kind, item.reason], ['generic-box', reason]);
   }
 });
+
+test('a source pin shows its name where the master labels it, inside the body past its lead', async () => {
+  const source = triangleCircuit();
+  // OA draws the pin name A on the pin layer; Y has no label.
+  source.symbols.find((master) => master.id === 'buffer-symbol').shapes.push({
+    id: 'name-A', layer: 'pin', type: 'label', text: 'A', position: [-0.2, 0], visible: true,
+  });
+  const mapping = prepareMappings(source, builtin, catalog).settings;
+  const { project } = await convertDesign(source, mapping, { runtime });
+  const inst = project.documents[0].instances.find((i) => i.reference === 'X1');
+  const pins = project.componentDefinitions.find((c) => c.symbol.id === inst.symbolId).symbol.pins;
+  const a = pins.find((p) => p.name === 'A').presentation, y = pins.find((p) => p.name === 'Y').presentation;
+  assert.deepEqual([a.showName, a.leadLength], [true, 20]);
+  assert.notEqual(y.showName, true);
+  const checked = await convertDesign(source, mapping, { runtime, canvas });
+  assert.match(checked.svg, />A</);
+  assert.doesNotMatch(checked.svg, />Y</);
+});
