@@ -4,7 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-BRIDGE = "git+https://github.com/Arcadia-1/virtuoso-bridge-lite.git@378f0b640451d82bf6bccf8ece687aa27b1dcafe"
+BRIDGE = "git+https://github.com/chenzc24/virtuoso-bridge-lite.git@db9eede3055d72b5fc7f83c829645fbca8ee5777"
 WHEELS = Path("wheelhouse")
 # Native wheels vary by Python ABI. Pure Python dependencies are shared.
 NATIVE = ["pydantic-core==2.33.2", "PyYAML==6.0.2"]

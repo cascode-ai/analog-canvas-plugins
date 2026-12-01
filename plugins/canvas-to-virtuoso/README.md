@@ -12,7 +12,7 @@ The bundle includes the pinned Bridge and dependency wheels for x86-64 Linux
 (manylinux2014-compatible, CPython 3.9 through 3.13). Using Python with venv and pip:
 
 ```sh
-python3 -m zipfile -e canvas-to-virtuoso-0.2.0-rc.1.zip .
+python3 -m zipfile -e canvas-to-virtuoso-0.2.0-rc.2.zip .
 cd canvas-to-virtuoso
 python3 -m venv .venv
 .venv/bin/python -m pip install --no-index --find-links wheelhouse virtuoso-bridge==1.0.0
@@ -40,8 +40,12 @@ master's terminals:
                      "pinOffsets": {"I": [-20, 0], "ZN": [20, 0], "VDD": [0, 20], "VSS": [0, -20]}}
 ```
 
-Preparation names every subcircuit the map lacks and writes nothing. A called Cell
-needs a master that already exists, such as the one an earlier import created.
+Preparation names every missing subcircuit mapping. For a hierarchy, export
+each Cell and import child schematics first. Create each child's symbol in
+Virtuoso, then map the caller to that symbol view and record its live pin offsets.
+The bundled Bridge can generate a symbol from a schematic. Use pin positions
+that fit the source wiring if the generated symbol puts its terminals on different
+sides of the block. Each mapped master must already exist when import starts.
 
 ```sh
 .venv/bin/python prepare.py --input ota.json --process-map process-map.json --process my_pdk --output bundle
@@ -63,5 +67,5 @@ and the target library before a retry. Each attempt requires a fresh results dir
 
 The adapter and workflow derive from Analog Canvas, © 2026 Zengchun Chen and Zhishuai
 Zhang, and are licensed under [AGPL-3.0-only](LICENSE). The bundled
-[Virtuoso Bridge revision](https://github.com/Arcadia-1/virtuoso-bridge-lite/tree/378f0b640451d82bf6bccf8ece687aa27b1dcafe)
+[Virtuoso Bridge revision](https://github.com/chenzc24/virtuoso-bridge-lite/tree/db9eede3055d72b5fc7f83c829645fbca8ee5777)
 retains its MIT license in the wheel.
