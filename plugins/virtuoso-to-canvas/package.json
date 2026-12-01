@@ -1,6 +1,6 @@
 {
   "name": "virtuoso-to-canvas",
-  "version": "0.2.0-rc.4",
+  "version": "0.2.0",
   "description": "Convert a Cadence Virtuoso schematic into an Analog Canvas Project file",
   "private": true,
   "type": "module",
