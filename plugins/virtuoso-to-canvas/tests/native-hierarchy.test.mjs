@@ -28,16 +28,17 @@ function port(cell, id, name, direction, netId, x) {
   });
   return { instanceId: id, pinName: "P" };
 }
-async function canonical(base, name, input) {
+async function canonical(base, name, input, beforeExport = []) {
   const dir = path.join(base, name);
   await fs.mkdir(dir);
   const inputFile = path.join(dir, "project.icproj.json"),
     output = path.join(dir, "export.icproj.json");
   await fs.writeFile(inputFile, JSON.stringify(input));
-  const [r] = await runLocal(canvas, dir, [
+  const results = await runLocal(canvas, dir, [
+    ...beforeExport,
     { tool: "export_file", args: { artifact: "project", outputPath: output } },
   ]);
-  assert(r.ok);
+  for (const result of results) assert(result.ok, JSON.stringify(result.value));
   return {
     file: output,
     project: JSON.parse(await fs.readFile(output, "utf8")),
@@ -227,6 +228,47 @@ test("bind-child mounts one editable Cell for every external caller and preserve
     rotation: 90,
   };
   const original = await canonical(dir, "default-box", plain);
+  await t.test("binds a schema 89 child with oriented artwork into a schema 88 parent", {
+    skip: c.project.schemaVersion < 89 && "requires a Canvas MCP writer for schema 89",
+  }, async () => {
+    const older = { ...original.project, schemaVersion: 88 };
+    const symbol = {
+      schemaVersion: 1,
+      id: "load-artwork",
+      name: "Load artwork",
+      viewBox: { x: -40, y: -40, width: 80, height: 80 },
+      pins: [
+        {
+          name: "A", direction: "north", at: { x: 0, y: -40 }, role: "input",
+          presentation: { visibility: "visible", showName: true, nameOrientation: "along-pin" },
+        },
+        {
+          name: "B", direction: "east", at: { x: 40, y: 0 }, role: "output",
+          presentation: { visibility: "visible" },
+        },
+      ],
+      primitives: [{ kind: "line", from: { x: 0, y: -40 }, to: { x: 40, y: 0 } }],
+      variants: [],
+    };
+    const oriented = await canonical(dir, "oriented-child", c.project, [{
+      tool: "circuit_selection",
+      args: { documentId: body.id, actions: [{
+        kind: "set-cell-symbol-artwork",
+        symbolMode: "custom",
+        artworkText: JSON.stringify(symbol),
+        pinMap: { A: { pinName: "A" }, B: { pinName: "B" } },
+      }] },
+    }]);
+    const bound = await bindChildProject(older, oriented.project, {
+      version: 1,
+      instanceIds: ["Xfirst"],
+    }, canvas);
+    assert.equal(bound.project.schemaVersion, oriented.project.schemaVersion);
+    assert.equal(bound.report.verifiedNets, 4);
+    const imported = bound.project.documents.find((d) => d.id === body.id);
+    const pin = imported.presentation.cellSymbol.artwork.symbol.pins.find((p) => p.name === "A");
+    assert.equal(pin.presentation.nameOrientation, "along-pin");
+  });
   const model = (id, name) => ({
     id,
     language: "spice",

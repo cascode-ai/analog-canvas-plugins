@@ -9,6 +9,8 @@ import {
 } from "../../canvas-local/index.js";
 import { BackendError, digest, stable, z } from "../core/index.js";
 
+export const NativeProjectVersionSchema = z.literal([87, 88, 89]);
+
 const id = z.string().min(1);
 const at = z.tuple([z.number().finite(), z.number().finite()]);
 const nets = z.array(id).min(1).max(256);
@@ -123,7 +125,7 @@ const documentSchema = z.looseObject({
   connections: z.looseObject({ unrouted: z.array(z.array(z.unknown())) }),
 });
 const projectSchema = z.looseObject({
-  schemaVersion: z.union([z.literal(87), z.literal(88)]),
+  schemaVersion: NativeProjectVersionSchema,
   topDocumentId: id,
   documents: z.array(documentSchema),
 });

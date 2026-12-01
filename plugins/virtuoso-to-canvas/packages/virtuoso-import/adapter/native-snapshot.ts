@@ -29,6 +29,7 @@ import { planMosBodies, drawMosBodies, type MosContact } from "./native-bulk.js"
 import { convertDesign, type Runtime } from "./index.js";
 import {
   convertNativeConnectivity,
+  NativeProjectVersionSchema,
   nextLabelOrder,
   type NativePlan,
   type ReadNet,
@@ -347,8 +348,8 @@ export async function convertNativeSnapshot(
     }
   }
   const project = await upgradeTemplate(template.project, options.canvas);
-  if (project.schemaVersion !== 87 && project.schemaVersion !== 88)
-    unsupported("Expected Canvas Project schema 87 or 88 for native connectivity");
+  if (!NativeProjectVersionSchema.safeParse(project.schemaVersion).success)
+    unsupported("Expected Canvas Project schema 87, 88 or 89 for native connectivity");
   const doc = placedCell.parse(
     project.documents.find(
       (d: { id: string }) => d.id === project.topDocumentId,

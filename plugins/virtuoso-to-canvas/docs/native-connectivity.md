@@ -27,7 +27,7 @@ The SDK entry point is `convertNativeSnapshot(snapshot, mappings, {runtime, canv
 
 Use integer, contiguous, nonnegative array indices and a single location per top port. A vector master pin, such as a block's `D<7:0>`, stays one pin: its box or source artwork calls an external subcircuit whose terminal is a bus with the OA member order, and each member connects to its own Net. A mapped symbol, or an array of an instance with a vector master pin, needs scalar master pins. Each imported signal needs at least one retained device pin. A formal port spelling must agree with its internal scalar signal names. The importer identifies unsupported alias ports, partially repeated lanes, omitted pin mappings and fixed geometry that collapses at the chosen scale. `--scale NUMBER|auto` sets Canvas units per OA unit or estimates them from mapped pins. Capture all source labels with the current exporter for wire attachments.
 
-`native-connectivity` takes a schema 87 or 88 Canvas Project with placed devices and existing scalar nets. Its plan describes the array member order, signal names and wire geometry in the top Cell. The ordinary `convert` command still requires arrays to be expanded separately.
+`native-connectivity` takes a Canvas Project at schema 87, 88 or 89 with placed devices and existing scalar nets. Its plan describes the array member order, signal names and wire geometry in the top Cell. The ordinary `convert` command still requires arrays to be expanded separately.
 
 ```sh
 node dist/packages/cli/src/main.js native-connectivity scalar.icproj.json \
@@ -64,7 +64,7 @@ Every participating net needs an existing electrical anchor. The command retains
 
 ## Bind a converted child Cell
 
-Use `bind-child` when an external symbol in a parent schematic has a separately converted implementation. Both input files must be schema 87 or 88 Projects. The command adds the child's reachable Cell hierarchy and component definitions, then links every caller of the selected external definitions to one native hierarchical block. All instances of one OA master share a definition, so selecting one of them rebinds them all.
+Use `bind-child` when an external symbol in a parent schematic has a separately converted implementation. Each input can use schema 87, 88 or 89. The local Canvas MCP writes the combined Project at its current schema. Use Canvas MCP 0.17.135 or newer to save artwork with pin name orientation. The command adds the child's reachable Cell hierarchy and component definitions, then links every caller of the selected external definitions to one native hierarchical block. All instances of one OA master share a definition, so selecting one of them rebinds them all.
 
 ```sh
 node dist/packages/cli/src/main.js bind-child parent.icproj.json \

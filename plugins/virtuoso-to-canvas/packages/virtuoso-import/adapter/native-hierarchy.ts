@@ -8,6 +8,7 @@ import {
   type LocalCall,
 } from "../../canvas-local/index.js";
 import { BackendError, digest, stable, z } from "../core/index.js";
+import { NativeProjectVersionSchema } from "./native-connectivity.js";
 
 import {
   ModelSource,
@@ -75,7 +76,7 @@ const doc = z.looseObject({
   nets: z.array(z.looseObject({ id })),
 });
 const project = z.looseObject({
-  schemaVersion: z.union([z.literal(87), z.literal(88)]),
+  schemaVersion: NativeProjectVersionSchema,
   id,
   topDocumentId: id,
   documents: z.array(doc),
@@ -469,7 +470,7 @@ async function nativeCellSample(
 ) {
   const child = doc.parse(input);
   interfaceOf(child.netlist.terminals, child.name);
-  if (project) return busCellSample(child, project, canvas, artwork);
+  if (project) return sampleFromChildProject(child, project, canvas, artwork);
 
   function blank(id: string, name: string) {
     return {
@@ -597,9 +598,8 @@ async function nativeCellSample(
   return { sample, parent, occurrence, definition, cellSymbol };
 }
 
-// A child with bus Cell Pins: place the real Cell in a new Cell of its own
-// Project, since the scalar stub above cannot carry member Nets.
-async function busCellSample(
+// Place the real Cell when the scalar stub cannot carry its member Nets or artwork.
+async function sampleFromChildProject(
   child: Cell,
   project: Project,
   canvas: CanvasMcp,
@@ -970,12 +970,15 @@ export async function bindChildProject(
   );
   const prior = root.presentation.cellSymbol;
   root.presentation.cellSymbol = presentation ?? prior;
+  // Schema 89 artwork can contain pin name orientation, which the schema 48 stub cannot read.
+  const hasNewArtwork =
+    !artwork && child.schemaVersion >= 89 && prior?.artwork !== undefined;
   const sample = await nativeCellSample(
       root,
       canvas,
       parent.symbolLibrary,
       artwork,
-      members.size ? child : undefined,
+      members.size || hasNewArtwork ? child : undefined,
     ),
     definition = sample.definition;
   if (artwork) {
@@ -1016,6 +1019,9 @@ export async function bindChildProject(
     if(changes.size)parent.source=rebindSourceIdentity(parent.source,c.id,changes,parent.externalSubcircuitDefinitions);
   }
 
+  // The combined Project can contain fields that require the child's newer schema.
+  if (child.schemaVersion > parent.schemaVersion)
+    parent.schemaVersion = child.schemaVersion;
   parent.documents.push(...child.documents);
   const count = [...uses.values()].reduce((n, v) => n + v.size, 0);
   const saved = await local(canvas, parent, [], true);
