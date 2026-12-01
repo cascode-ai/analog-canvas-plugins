@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
+import {commonSource} from "./common-source.mjs";
 import {fixture} from "./fixture.mjs";
 import {skillString, protocolEvent, renderExportComplete} from "../dist/packages/cli/src/skill-protocol.js";
 
@@ -39,6 +40,92 @@ test("scan adapter emits fixed line protocol and writes loadable SKILL data", as
   } finally {
     await fs.rm(dir, {recursive: true, force: true});
   }
+});
+
+test("scan and personal apply keep MOS and gate bindings when editing parameters or pins", async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "vc-skill-mapping-round-trip-"));
+  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  const snapshot = path.join(dir, "source.json"), settings = path.join(dir, "settings.json");
+  const personal = path.join(dir, "personal.json"), scan = path.join(dir, "scan.il");
+  const cli = path.join(root, "dist/packages/cli/src/main.js");
+  const readJson = async (file) => JSON.parse(await fs.readFile(file, "utf8"));
+  function run(script, ...args) {
+    const child = spawnSync(process.execPath, [script, ...args], {
+      cwd: root, encoding: "utf8", env: {...process.env, CANVAS_MCP: "", ANALOG_CANVAS_HEADLESS: ""},
+    });
+    assert.equal(child.status, 0, child.stderr);
+  }
+
+  const data = commonSource();
+  const [mos, , gate] = data.instances;
+  const mosDevice = "demo/mos", gateDevice = "demo/nand", boxDevice = "analogLib/res";
+  Object.assign(mos, {library: "demo", cell: "mos"});
+  Object.assign(gate, {library: "demo", cell: "nand"});
+  mos.effectiveCdfParameters.find(({name}) => name === "l").value = "240n";
+  const omitPins = ["Z_AUX", "A_AUX"];
+  data.symbols.find(({id}) => id === mos.symbolId).terminals.push(
+    ...omitPins.map(name => ({name, netId: null, pins: []})));
+  const localCenter = [-0.375, -0.125];
+  const worldCenter = gate.position.map((value, axis) => value + localCenter[axis]);
+  const secondInput = {name: "B", direction: "input", netId: null, pins: [{localCenter, worldCenter}]};
+  gate.terminals.push(secondInput);
+  data.symbols.find(({id}) => id === gate.symbolId).terminals.push({
+    ...secondInput, pins: [{localCenter, worldCenter: localCenter}],
+  });
+  const termOrder = ["Y", "B", "A"];
+  gate.simulationInfo = {status: "available", simulators: [
+    {name: "spectre", termOrder, componentName: null, modelName: "spectre_default"},
+    {name: "hspiceD", termOrder: ["A", "B", "Y"], componentName: null, modelName: "spice_default"},
+  ]};
+  const mosRule = {symbol: "nmos", pins: {D: "D", G: "G", S: "S", B: "B"},
+    parameters: {w: "w"}, omitPins, model: "demo_nmos"};
+  const gateRule = {symbol: "nand-gate", pins: {A: "A", B: "B", Y: "Y"}, parameters: {}, omitPins: [],
+    externalSimulator: "spectre", externalName: "demo_nand"};
+  const boxRule = {symbol: "generic-box", pins: {}, parameters: {}, omitPins: [],
+    externalName: "demo_box"};
+  await fs.writeFile(snapshot, JSON.stringify(data));
+  await fs.writeFile(settings, JSON.stringify({version: 1, devices: {
+    [mosDevice]: mosRule, [gateDevice]: gateRule, [boxDevice]: boxRule,
+  }}));
+  run(cli, "save-mappings", snapshot, "--settings", settings, "--mappings", personal);
+  run(command, "scan", snapshot, "--out", scan, "--mappings", personal);
+  const scanRules = (await fs.readFile(scan, "utf8")).split("\n").find(line => line.startsWith("VCUIAcceptRules("));
+  const retained = new Map();
+  for (const [, symbol, fields] of scanRules.matchAll(/list\(list\("symbol" "([^"]+)"\)((?: list\("[^"]+" "[^"]+"\))*)\)/g)) {
+    retained.set(symbol, Object.fromEntries([...fields.matchAll(/list\("([^"]+)" "([^"]+)"\)/g)]
+      .map(([, key, value]) => [key, value])));
+  }
+  assert.deepEqual(retained.get("nmos"), {model: mosRule.model});
+  assert.deepEqual(retained.get("nand-gate"), {
+    externalSimulator: gateRule.externalSimulator, externalName: gateRule.externalName,
+  });
+  assert.deepEqual(retained.get("generic-box"), {externalName: boxRule.externalName});
+
+  const parameters = {...mosRule.parameters, l: "l"};
+  const pins = {...gateRule.pins, A: "B", B: "A"};
+  const edited = {[mosDevice]: {...mosRule, parameters}, [gateDevice]: {...gateRule, pins}, [boxDevice]: boxRule};
+  for (const [name, rule] of Object.entries(edited)) {
+    const edit = path.join(dir, rule.symbol + ".json"), ack = path.join(dir, rule.symbol + ".il");
+    const {symbol, pins, parameters, omitPins} = rule;
+    await fs.writeFile(edit, JSON.stringify({version: 1, device: name, rule: {
+      symbol, pins, parameters, omitPins, ...retained.get(symbol),
+    }}));
+    run(command, "apply", snapshot, "--edit", edit, "--out", ack, "--mode", "personal", "--mappings", personal);
+  }
+  assert.deepEqual((await readJson(personal)).devices, edited);
+
+  const out = path.join(dir, "converted");
+  run(cli, "convert", snapshot, "--mappings", personal, "--out", out);
+  const project = await readJson(path.join(out, "project.icproj.json"));
+  const convertedMos = project.documents[0].instances.find(({reference}) => reference === mos.id);
+  assert.deepEqual(convertedMos.netlist, {
+    parameters: {w: "1u", l: "240n"}, binding: {kind: "model", deviceClass: "mos", name: mosRule.model},
+  });
+  const gateDefinition = project.externalSubcircuitDefinitions.find(({name}) => name === gateRule.externalName);
+  assert.deepEqual(gateDefinition.terminals.map(({name}) => name), termOrder);
+  const binding = project.componentDefinitions.find(({symbol}) => symbol.id === gateDefinition.symbolId).circuitBinding;
+  assert.deepEqual(binding.terminals.map(({pinName}) => pinName), ["Y", "A", "B"]);
+  assert.ok(project.externalSubcircuitDefinitions.some(({name}) => name === boxRule.externalName));
 });
 
 test("mapping apply validates session edits without writing personal rules", async () => {
