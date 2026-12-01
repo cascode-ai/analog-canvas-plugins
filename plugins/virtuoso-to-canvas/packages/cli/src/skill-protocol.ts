@@ -31,11 +31,11 @@ export function renderScanResult(
   ]));
   const rules = prepared.items.map((item) => {
     const rule = item.mapping;
-    const symbol = rule === null ? "generic-box" : "omit" in rule ? "omit" : rule.symbol;
-    const pins = rule && "pins" in rule ? skillPairs(rule.pins) : "list()";
-    const omitted = rule && "omitPins" in rule ? skillStrings(rule.omitPins) : "list()";
-    const parameters = rule && "parameters" in rule ? skillPairs(rule.parameters) : "list()";
-    return `list(${skillString(item.device)} ${skillStrings(item.pins)} ${skillStrings(item.parameters)} ${skillString(symbol)} ${pins} ${omitted} ${parameters})`;
+    const mapped = rule && "symbol" in rule ? rule : undefined;
+    const {pins = {}, parameters = {}, omitPins = [], ...fields} = mapped ?? {};
+    const symbol = mapped?.symbol ?? (rule ? "omit" : "generic-box");
+    // Keep the stored symbol and its additional fields with the editor's pin and parameter data.
+    return `list(${skillString(item.device)} ${skillStrings(item.pins)} ${skillStrings(item.parameters)} ${skillString(symbol)} ${skillPairs(pins)} ${skillStrings(omitPins)} ${skillPairs(parameters)} ${skillPairs(fields)})`;
   });
   const rows = prepared.items.map((item) => {
     const target = item.mapping === null ? "generic-box" : "omit" in item.mapping ? "omit" : item.mapping.symbol;
