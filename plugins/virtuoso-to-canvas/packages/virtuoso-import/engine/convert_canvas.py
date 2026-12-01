@@ -98,6 +98,7 @@ def split_source_segments(edges_by_net, nodes_by_net, transform):
 
 
 NODE_ZERO_NAMES = ("0", "gnd!")
+NODE_ZERO_CLAIM = {"name": "0", "scope": "global", "powerDomain": "ground"}
 SPICE_NUMBER = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?(meg|mil|[tgkmunpfa])?", re.IGNORECASE)
 
 
@@ -117,7 +118,7 @@ def supply_marker(net, domain):
     if domain == "vdd":
         return "vdd-port", {"name": net["name"], "scope": scope, "powerDomain": "vdd"}
     if net["name"].casefold() in NODE_ZERO_NAMES:
-        return "ground", {"name": "0", "scope": "global", "powerDomain": "ground"}
+        return "ground", NODE_ZERO_CLAIM
     return "named-ground", {"name": net["name"], "scope": scope, "powerDomain": "vdd"}
 
 
@@ -161,6 +162,7 @@ def convert(data, config, presentation=None):
               "placements": [], "parameterSources": {}, "unconvertedShapes": []}
     report.update(presentation=presentation, generatedBulkRoutes=[], hiddenBulkPins=[], endpointMarkers=[], hiddenBulkSegments=[], hiddenBulkLabels=[])
     report["replacedNetLabels"] = []
+    report["groundNetIdentities"] = []
     report["canvasSymbols"] = config.get("canvasSymbols")
     document = {"id": doc_id, "name": data["source"]["cell"], "revision": 0, "sourceStatus": "in-sync",
                 "netlist": {"name": data["source"]["cell"], "terminals": [], "formalParameters": []},
@@ -174,6 +176,7 @@ def convert(data, config, presentation=None):
                "externalSubcircuitDefinitions": config.get("externalDefinitions", []), "simulationSetups": []}
     net_ids = {n["id"]: uid("net", doc_id, n["id"]) for n in data["nets"]}
     report["sourceNetIds"] = net_ids
+    source_port_nets = {t["netId"] for t in data["terminals"]}
     instance_ids = {i["id"]: uid("instance", doc_id, i["id"]) for i in data["instances"]}
     endpoints = defaultdict(lambda: defaultdict(list))
     hidden_bulk = defaultdict(set)
@@ -183,6 +186,7 @@ def convert(data, config, presentation=None):
     target_instances = {}
     port_by_instance = {}
     endpoint_outward = {}
+    nets_with_ground_claim = set()
     source_wire_directions = defaultdict(set)
     source_wire_peers = defaultdict(list)
     for shape in data["shapes"]:
@@ -216,6 +220,21 @@ def convert(data, config, presentation=None):
         if net_id:
             a["netId"] = net_id
         document["annotations"].append(a)
+
+    def name_claim(net_id, owner_id, owner, claim):
+        document["connectivityEvidence"].append({"id": uid("claim", owner_id), "kind": "name-claim",
+                                                 "netId": net_id, **claim, "owner": owner})
+        if claim == NODE_ZERO_CLAIM:
+            nets_with_ground_claim.add(net_id)
+
+    def net_label(net_id, label_id, anchor, claim, *, visible=True):
+        label = {"id": label_id, "kind": "net-label", "netId": net_id,
+                 "binding": {"kind": "net-name", "netId": net_id}, "anchor": anchor,
+                 "alignment": "start", "rotation": 0, "locked": False}
+        if not visible:
+            label["visible"] = False
+        document["annotations"].append(label)
+        name_claim(net_id, label_id, {"kind": "net-label", "annotationId": label_id}, claim)
 
     for inst in data["instances"]:
         rule = rules.get(inst["id"])
@@ -362,9 +381,8 @@ def convert(data, config, presentation=None):
                 for terminal in inst["terminals"]:
                     if terminal["netId"]:
                         # A mapped ground symbol is node 0, whatever its source net is called.
-                        document["connectivityEvidence"].append({"id": uid("claim", identity), "kind": "name-claim",
-                            "netId": net_ids[terminal["netId"]], "name": "0", "scope": "global", "powerDomain": "ground",
-                            "owner": {"kind": "power-marker", "objectId": identity}})
+                        name_claim(net_ids[terminal["netId"]], identity,
+                                   {"kind": "power-marker", "objectId": identity}, NODE_ZERO_CLAIM)
             for terminal in inst["terminals"]:
                 if terminal["netId"]:
                     mapped = rule["pins"][terminal["name"]]
@@ -545,6 +563,10 @@ def convert(data, config, presentation=None):
                 labeled_segments[shape["netId"]].add((transform(a), transform(b)))
     for net in data["nets"]:
         name, nid = net["id"], net_ids[net["id"]]
+        domain = domains[name]
+        node_zero = (name not in source_port_nets and
+                     (nid in nets_with_ground_claim or (domain == "ground" and net["name"].casefold() in NODE_ZERO_NAMES)))
+        label_claim = NODE_ZERO_CLAIM if node_zero else {"name": net["name"], "scope": "global" if net["isGlobal"] else "local"}
         terms = [{"instanceId": pin_map[(t["instanceId"], t["pinName"])][0],
                   "pinName": pin_map[(t["instanceId"], t["pinName"])][1]} for t in net["terminals"]]
         terms += [{"instanceId": instance_ids[i], "pinName": "P"} for i, t in port_by_instance.items() if t["netId"] == name]
@@ -621,10 +643,9 @@ def convert(data, config, presentation=None):
                 node_refs[p] = {"kind": "junction", "junctionId": jid}
                 positions[p] = p
         if presentation["decorateOpenEnds"]:
-            marked_ends = free_ends if domains[name] else {p for p in free_ends if labeled_open_branch(p)}
+            marked_ends = free_ends if domain else {p for p in free_ends if labeled_open_branch(p)}
             for p in sorted(marked_ends):
                 marker_id = uid("end-marker", nid, p)
-                domain = domains[name]
                 if domain:
                     symbol, claim = supply_marker(net, domain)
                     pin, local = config["markerPins"][symbol]["pin"], tuple(config["markerPins"][symbol]["at"])
@@ -651,8 +672,7 @@ def convert(data, config, presentation=None):
                     old_jid = node_refs[p]["junctionId"]
                     document["junctions"] = [j for j in document["junctions"] if j["id"] != old_jid]
                     node_refs[p] = {"kind": "terminal", **reference}
-                    document["connectivityEvidence"].append({"id": uid("claim", marker_id), "kind": "name-claim",
-                        "netId": nid, **claim, "owner": {"kind": "power-marker", "objectId": marker_id}})
+                    name_claim(nid, marker_id, {"kind": "power-marker", "objectId": marker_id}, claim)
                 else:
                     q = next(iter(graph[p]))
                     rotation = 0 if q[0] > p[0] else 180 if q[0] < p[0] else 90 if q[1] > p[1] else 270
@@ -743,16 +763,10 @@ def convert(data, config, presentation=None):
                 document["junctions"].append({"id": jid, "netId": nid, "position": xy(lead), "role": "route-anchor"})
                 body_route = route({"kind": "terminal", **term}, {"kind": "junction", "junctionId": jid},
                                    [body, lead], ["body-stub", iid])
-                label = uid("body-label", iid)
-                document["annotations"].append({"id": label, "kind": "net-label", "netId": nid,
-                    "binding": {"kind": "net-name", "netId": nid},
-                    "anchor": {"kind": "route", "routeId": body_route["id"], "legId": body_route["legs"][-1]["id"],
-                               "t": 1, "normalOffset": 0, "direction": "forward", "orientation": "horizontal",
-                               "fallbackPosition": xy(lead)},
-                    "alignment": "start", "rotation": 0, "locked": False})
-                document["connectivityEvidence"].append({"id": uid("claim", label), "kind": "name-claim",
-                    "netId": nid, "name": net["name"], "owner": {"kind": "net-label", "annotationId": label},
-                    "scope": "global" if net["isGlobal"] else "local"})
+                anchor = {"kind": "route", "routeId": body_route["id"], "legId": body_route["legs"][-1]["id"],
+                          "t": 1, "normalOffset": 0, "direction": "forward", "orientation": "horizontal",
+                          "fallbackPosition": xy(lead)}
+                net_label(nid, uid("body-label", iid), anchor, label_claim)
             report["generatedBulkRoutes"].append({"targetId": iid, "routeId": body_route["id"],
                                                  "netId": name, "peerPin": peer})
         # A formal cell pin already displays the net name; labels remain for nets without one.
@@ -766,14 +780,8 @@ def convert(data, config, presentation=None):
                 report["replacedNetLabels"].append({"sourceId": shape["id"], "netId": name})
             if net["isGlobal"] and labels:
                 shape = labels[0]
-                label_id = uid("netlabel", nid, shape["id"])
-                document["annotations"].append({"id": label_id, "kind": "net-label", "netId": nid,
-                    "binding": {"kind": "net-name", "netId": nid},
-                    "anchor": {"kind": "free", "position": xy(transform(shape["position"]))},
-                    "alignment": "start", "rotation": 0, "locked": False, "visible": False})
-                document["connectivityEvidence"].append({"id": uid("claim", label_id), "kind": "name-claim",
-                    "netId": nid, "name": net["name"], "owner": {"kind": "net-label", "annotationId": label_id},
-                    "scope": "global"})
+                net_label(nid, uid("netlabel", nid, shape["id"]),
+                          {"kind": "free", "position": xy(transform(shape["position"]))}, label_claim, visible=False)
         retained_labels = 0
         labels_to_draw = [] if has_pin_name else labels
         for shape in labels_to_draw:
@@ -784,15 +792,16 @@ def convert(data, config, presentation=None):
                 report["hiddenBulkLabels"].append({"sourceId": shape["id"], "netId": name})
                 continue
             retained_labels += 1
-            label_id = uid("netlabel", nid, shape["id"])
-            document["annotations"].append({"id": label_id, "kind": "net-label", "netId": nid,
-                "binding": {"kind": "net-name", "netId": nid},
-                "anchor": {"kind": "free", "position": xy(transform(shape["position"]))},
-                "alignment": "start", "rotation": 0, "locked": False})
-            document["connectivityEvidence"].append({"id": uid("claim", label_id), "kind": "name-claim",
-                "netId": nid, "name": net["name"], "owner": {"kind": "net-label", "annotationId": label_id},
-                "scope": "global" if net["isGlobal"] else "local"})
-        if not retained_labels and not any(t["netId"] == name for t in data["terminals"]):
+            net_label(nid, uid("netlabel", nid, shape["id"]), {"kind": "free", "position": xy(position)}, label_claim)
+        if node_zero and terms:
+            if nid not in nets_with_ground_claim:
+                # Pruning can remove every wire and label on a still-connected ground net.
+                term = terms[0]
+                position = endpoint_positions[(term["instanceId"], term["pinName"])]
+                net_label(nid, uid("ground-name", nid), {"kind": "free", "position": xy(position)},
+                          NODE_ZERO_CLAIM, visible=False)
+            report["groundNetIdentities"].append({"id": nid, "sourceName": net["name"], **NODE_ZERO_CLAIM})
+        if name not in source_port_nets and nid not in nets_with_ground_claim and not retained_labels:
             document["connectivityEvidence"].append({"id": uid("hint", nid), "kind": "net-name-hint",
                 "netId": nid, "sourceName": net["name"], "origin": "legacy-explicit-net-property"})
     report["unconvertedShapes"] = [s["id"] for s in data["shapes"] if s["id"] not in consumed_shapes]
