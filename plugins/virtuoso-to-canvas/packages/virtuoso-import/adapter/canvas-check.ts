@@ -25,12 +25,20 @@ interface Diagnostic {
   objectIds?: string[];
   parameters?: Record<string, any>;
 }
+interface GroundIdentity {
+  id: string;
+  sourceName: string;
+  name: string;
+  scope: "global";
+  powerDomain: "ground";
+}
 interface ConversionReport {
   sourceUnconnectedBoxPins?: Array<{ instanceId: string; pinName: string }>;
   omittedPortInterfaces?: Array<{ targetNetId?: string }>;
   /** The Canvas MCP whose symbols the converter drew with. */
   canvasSymbols?: { canvasMcp?: string };
   retainedNetEndpoints?: Array<{id:string; terminals:Array<{instanceId:string; pinName:string}>}>;
+  groundNetIdentities?: GroundIdentity[];
 }
 
 function expectOk(result: LocalResult): any {
@@ -131,11 +139,23 @@ export async function checkWithCanvas(project: any, report: ConversionReport, mc
       nets.map(n => ({tool:"inspect", args:{target:{kind:"net", id:n.id}}}))) : [];
     const membership = (pins: Array<{instanceId:string; pinName:string}>) =>
       pins.map(p => JSON.stringify([p.instanceId, p.pinName])).sort();
+    const grounds = new Map(report.groundNetIdentities?.map((identity) => [identity.id, identity]));
     for (const [index, net] of nets.entries()) {
       const readback = expectOk(reads[index]!);
       if (JSON.stringify(membership(readback.terminals)) !== JSON.stringify(membership(net.terminals)))
         throw new BackendError("CONNECTIVITY_MISMATCH", "Canvas read back different endpoints for net " + net.id);
+      const ground = grounds.get(net.id);
+      if (ground) {
+        const { name, scope, powerDomain } = readback;
+        if (name !== ground.name || scope !== ground.scope || powerDomain !== ground.powerDomain)
+          throw new BackendError("CONNECTIVITY_MISMATCH", `Canvas read back different ground identity for ${ground.sourceName}`,
+            { expected: ground, actual: { name, scope, powerDomain } });
+        grounds.delete(net.id);
+      }
     }
+    if (report.retainedNetEndpoints && grounds.size)
+      throw new BackendError("CONNECTIVITY_MISMATCH", "Ground net is missing from retained endpoint evidence",
+        { groundNetIds: [...grounds.keys()] });
     const classes = classify(diagnostics, project, report);
     const blocking = classes.blockingErc.length + classes.blockingVisual.length > 0;
     // Local mode changes with each MCP release; name the one the symbols came from.
@@ -143,6 +163,7 @@ export async function checkWithCanvas(project: any, report: ConversionReport, mc
     const validation = {
       canvasMcp: mcp.version, testedWithCanvasMcp: testedWith,
       retainedConnectivityReadback: report.retainedNetEndpoints ? "passed" : "not-run",
+      groundIdentityReadback: report.retainedNetEndpoints && report.groundNetIdentities?.length ? "passed" : "not-run",
       ...(testedWith && testedWith !== mcp.version ? { canvasMcpWarning:
         `Converted with Canvas MCP ${testedWith} symbols, checked with ${mcp.version}; results may differ` } : {}),
       opened: connected.mode, projectFileVersion: checked.schemaVersion,

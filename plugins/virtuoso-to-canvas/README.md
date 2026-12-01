@@ -69,7 +69,7 @@ without network access.
    `/tools/virtuoso-to-canvas` directory.
 
    ```sh
-   unzip virtuoso-to-canvas-0.2.0-rc.3.zip -d /tools
+   unzip virtuoso-to-canvas-0.2.0-rc.4.zip -d /tools
    ```
 
 3. Check the runtimes. The converter needs Node.js 24 or newer and Python 3.9 or
@@ -178,7 +178,11 @@ release was tested with may report differently.
 
 The default report's `fidelity.checks` records drawing, ERC, retained
 connectivity and netlist outcomes separately. With a local MCP, the converter
-reopens the delivered file and compares each net's terminal membership.
+reopens the delivered file and compares each net's terminal membership. The
+scalar converter maps the configured implicit ground aliases `gnd!` and `0`
+to Canvas global ground `0`. That identity survives omitted pin branches.
+The report lists these source and target identities under `groundNetIdentities`
+and records the MCP comparison under `validation.groundIdentityReadback`.
 `fidelity.entries` links capture warnings, omitted pins and shapes, unmapped
 parameters, box fallback and model diagnostics to the available source object.
 For a mapped parameter it records both the captured value and the value in the

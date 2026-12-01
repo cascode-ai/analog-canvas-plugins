@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fixture } from "./fixture.mjs";
 import { commonSource } from "./common-source.mjs";
-import { root, canvas } from "./canvas.mjs";
+import { root, canvas, withCanvas } from "./canvas.mjs";
 import { readFile } from "node:fs/promises";
 import { prepareMappings } from "../dist/packages/virtuoso-import/core/index.js";
 import { checkWithCanvas } from "../dist/packages/virtuoso-import/adapter/canvas-check.js";
@@ -153,3 +153,77 @@ test("Canvas readback distinguishes connected MOS drawing from missing model", a
     ),
   );
 });
+
+function groundFixture(omit) {
+  const source = fixture();
+  const ground = source.nets.find((n) => n.id === "GND");
+  Object.assign(ground, { id: "gnd!", name: "gnd!", isGlobal: true });
+  for (const net of source.nets) for (const terminal of net.terminals) {
+    terminal.instanceId = terminal.instanceId.replace(/^R/, "C");
+  }
+  for (const shape of source.shapes.filter((s) => s.netId === "GND")) {
+    shape.netId = ground.id;
+    if (shape.type === "label") shape.text = ground.name;
+  }
+  if (omit) source.symbols[0].terminals.push({ name: "ISO", pins: [] });
+  for (const instance of source.instances) {
+    const [x] = instance.position;
+    instance.id = instance.name = instance.id.replace(/^R/, "C");
+    instance.cell = "cfmom_2t";
+    instance.properties = [{ name: "c", type: "string", value: "2p" }];
+    instance.effectiveCdfParameters = [];
+    for (const terminal of instance.terminals.filter((t) => t.netId === "GND")) {
+      terminal.netId = ground.id;
+    }
+    if (omit) {
+      instance.terminals.push({ name: "ISO", netId: ground.id, pins: [{ worldCenter: [x + 0.5, -0.5] }] });
+      ground.terminals.push({ instanceId: instance.id, pinName: "ISO" });
+      source.shapes.push({ id: "iso-" + instance.id, netId: ground.id, type: "line", layer: "wire",
+        points: [[x, -0.5], [x + 0.5, -0.5]] });
+    }
+  }
+  const settings = { version: 1, devices: { "analogLib/cfmom_2t": {
+    symbol: "capacitor", pins: { PLUS: "1", MINUS: "2" }, parameters: { c: "value" },
+    omitPins: omit ? ["ISO"] : [],
+  } } };
+  return { source, settings };
+}
+
+for (const omit of [false, true]) {
+  test(`labelled global ground survives ${omit ? "pruning omitted pins" : "open-end decoration"}`, async () => {
+    const { source, settings } = groundFixture(omit);
+    const result = await convertDesign(source, settings, { runtime, canvas });
+    const netId = result.report.sourceNetIds["gnd!"];
+    const ground = { name: "0", scope: "global", powerDomain: "ground" };
+    assert.deepEqual(result.report.groundNetIdentities, [{ id: netId, sourceName: "gnd!", ...ground }]);
+    assert.equal(result.validation.groundIdentityReadback, "passed");
+    const [net, spice, spectre] = await withCanvas(result.canvasProject, [
+      { tool: "inspect", args: { target: { kind: "net", id: netId } } },
+      { tool: "netlist_code", args: { action: "read", format: "spice" } },
+      { tool: "netlist_code", args: { action: "read", format: "spectre" } },
+    ]);
+    assert.deepEqual([net.name, net.scope, net.powerDomain], ["0", "global", "ground"]);
+    const devices = new Set(result.canvasProject.documents[0].instances
+      .filter((i) => i.name === "C1" || i.name === "C2").map((i) => i.id));
+    assert.equal(devices.size, 2);
+    assert.deepEqual(net.terminals.filter((t) => devices.has(t.instanceId)).map((t) => t.pinName), ["2", "2"]);
+    assert.equal(spice.netlist.status, "ready");
+    assert.match(spice.netlist.text, /^\.subckt resistor_example VSS VIN$/m);
+    assert.match(spice.netlist.text, /^C1 VIN VSS 2p$/m);
+    assert.equal(spectre.netlist.status, "ready");
+    assert.match(spectre.netlist.text, /^subckt resistor_example \(VSS VIN\)$/m);
+    assert.match(spectre.netlist.text, /^C1 \(VIN VSS\) capacitor c=2p$/m);
+    if (omit) {
+      const offline = structuredClone(result.project);
+      const doc = offline.documents[0];
+      const label = doc.annotations.find((a) => a.netId === netId);
+      assert.equal(label.visible, false);
+      doc.annotations = doc.annotations.filter((a) => a !== label);
+      doc.connectivityEvidence = doc.connectivityEvidence.filter((e) => e.netId !== netId);
+      await assert.rejects(checkWithCanvas(offline, result.report, canvas), {
+        code: "CONNECTIVITY_MISMATCH",
+        message: "Canvas read back different ground identity for gnd!",
+      });
+    }
+  });
+}
