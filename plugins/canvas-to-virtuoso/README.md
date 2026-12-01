@@ -57,6 +57,10 @@ all Cells pass planning. The adapter reports unsupported internal supply markers
 and unmapped parameters before opening Virtuoso. Native ports use `inout` and keep
 the original direction as metadata.
 
+A drawn Cell Pin supplies the Virtuoso pin for that name and net. Preparation
+skips loose, duplicate pin annotations. The Bridge labels separate wire
+islands with their net name to preserve their connectivity.
+
 To import several Cells, export each one and repeat `--input` for every file; the
 Cell names must differ. Then use `import_batch.py` in place of `import_one.py` and
 omit `--cell` for all Cells, or repeat it for a subset. The batch preflights every
