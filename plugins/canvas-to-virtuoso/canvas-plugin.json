@@ -20,6 +20,7 @@
       "common.py",
       "eda_source_v3.py",
       "bridge_v3.py",
+      "project_source.py",
       "prepare.py",
       "virtuoso.py",
       "workflow.py",

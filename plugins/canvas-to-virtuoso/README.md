@@ -97,7 +97,7 @@ and verify in dependency order.
 
 To preserve measured, stored OA properties on scalar instances, set
 `sourceInstanceProperties` on the selected process using the source document
-and instance IDs. [Bridge process-map contract](https://github.com/chenzc24/virtuoso-bridge-lite/blob/d9852b756c2d1e058c921493418faffe3241f701/skills/virtuoso/references/schematic-manifest-import.md)
+and instance IDs. [Bridge process-map contract](https://github.com/chenzc24/virtuoso-bridge-lite/blob/1ed2852fb91113d1833c91219732490e041c0976/skills/virtuoso/references/schematic-manifest-import.md)
 
 For a collapsed array, preparation preserves the order of the exported member
 IDs. When those instances have scalar references in Canvas, pass the
@@ -107,7 +107,31 @@ names. A matching evidence row also restores an ungrouped instance's native
 reference. You can repeat the option for separate reports. Preflight checks the
 array range, bit connections, and process map before native import.
 
+### Prepare an editable Project
+
+Use the Canvas MCP entry point from a package that supports EDA Source v3.
+This command exports every Cell from the same copy of the Project and checks
+any embedded Virtuoso occurrence evidence before using it.
+
+```sh
+.venv/bin/python prepare.py --project design.icproj.json --canvas-mcp /path/to/package/bin/analog-canvas-mcp.mjs --process-map process-map.json --process my_pdk --output bundle
+.venv/bin/python import_batch.py --input bundle/schematic.json --process-map process-map.json --process my_pdk --env /secure/bridge.env --profile lab_a --output import-results
+```
+
+Use each MOS master's `parameterMap` to map Canvas parameter names to the
+verified target CDF driver fields. Leave `parameterOverrides` empty for those
+masters. A field present on the Project instance is written even when its
+value equals the master default. Clearing a field returns it to the target PDK
+default. `preflight.json` lists the planned driver writes for each MOS.
+
+The Project's embedded evidence can restore saved instance exceptions. For
+an unchanged native master, its `storedCdfParameters` list may name stored CDF
+strings to copy after callbacks. Entries covered by `parameterMap` take their
+values from the current Project. Use the same generic process map for prepare
+and import. Create child symbols from the current Project or use the automatic
+symbol generation described above.
+
 The adapter and workflow derive from Analog Canvas, © 2026 Zengchun Chen and Zhishuai
 Zhang, and are licensed under [AGPL-3.0-only](LICENSE). The bundled
-[Virtuoso Bridge revision](https://github.com/chenzc24/virtuoso-bridge-lite/tree/d9852b756c2d1e058c921493418faffe3241f701)
+[Virtuoso Bridge revision](https://github.com/chenzc24/virtuoso-bridge-lite/tree/1ed2852fb91113d1833c91219732490e041c0976)
 retains its MIT license in the wheel.
