@@ -89,11 +89,29 @@ disabled, and checks the live formal pin offsets before importing its callers.
 If a selected Cell depends on a child outside the selection, its symbol must
 already exist with those offsets.
 
-To preserve existing symbol geometry during an OA round trip, put the child
-symbol views in the target library and set `existingChildSymbols: true`
-on the selected process. The adapter checks those live symbols against the
-process map before importing their callers. Child schematics still import
-and verify in dependency order.
+For a Project with embedded custom child symbols, generate their artwork, pins
+and simulator terminal order in a fresh target library before importing the
+schematics. Use the grid and source-to-grid scale from your geometry mapping:
+
+```sh
+.venv/bin/python build_project_symbols.py design.icproj.json --canvas-mcp /path/to/package/bin/analog-canvas-mcp.mjs --library MY_TARGET --grid-unit 0.0625 --source-scale-in-grid-units 1 --out symbols
+```
+
+The command writes `create-project-symbols.il` and `read-project-symbols.il`.
+Load the first in Virtuoso with the target library writable. It checks that
+all child Cell names are unused before creating any of them. In a fresh
+Virtuoso process, load the second and retain the CIW transcript. Repeat the
+command with `--plan-only --readback-log path/to/CDS.log` to write
+`symbols/child-pin-offsets.json`. Put these measured offsets in each child
+entry of the process map, set its library to `MY_TARGET`, and set
+`existingChildSymbols: true` on the process. Then run the Project prepare
+and batch import commands below. The same option also accepts pre-existing
+symbols with the expected offsets.
+
+The compiler supports line and polygon artwork, scalar and ordered bus pins,
+and child interfaces without formal parameters. It reports unsupported shapes.
+For an already exported Project, pass `--eda child.v3.json parent.v3.json`
+with the matching Cell projections in place of `--canvas-mcp`.
 
 To preserve measured, stored OA properties on scalar instances, set
 `sourceInstanceProperties` on the selected process using the source document

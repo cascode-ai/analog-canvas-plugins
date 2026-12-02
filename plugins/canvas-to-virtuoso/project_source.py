@@ -52,7 +52,7 @@ def _identity(part, defaults, externals, at):
     return result
 
 
-def _embedded_cells(project, documents, at):
+def embedded_cells(project, documents, at):
     files = object_at(project.get("source", {}), f"{at}.source").get("files", [])
     result = {}
     for row in rows_at(files, f"{at}.source.files"):
@@ -80,7 +80,7 @@ def _embedded_cells(project, documents, at):
     return result
 
 
-def _occurrences(envelope, parts, defaults, externals, location):
+def verified_occurrences(envelope, parts, defaults, externals, location):
     snapshot = envelope["snapshot"]
     sources = keyed(snapshot.get("instances"), "id", f"{location}.snapshot.instances")
     symbols = keyed(snapshot.get("symbols"), "id", f"{location}.snapshot.symbols")
@@ -111,7 +111,7 @@ def _occurrences(envelope, parts, defaults, externals, location):
     return result
 
 
-def _export(mcp, workspace, doc_id, output):
+def export_project_cell(mcp, workspace, doc_id, output):
     try:
         result = subprocess.run(
             ["node", str(mcp), "--local", str(workspace), "--http", "export_file"],
@@ -132,7 +132,7 @@ def load_project(path, mcp):
     project_bytes = path.read_bytes()
     project = object_at(json.loads(project_bytes), str(path))
     documents = keyed(project.get("documents"), "id", f"{path}.documents")
-    source = _embedded_cells(project, documents, str(path))
+    source = embedded_cells(project, documents, str(path))
     defaults = object_at(project.get("defaults", {}), f"{path}.defaults").get("instancesByType", {})
     externals = keyed(project.get("externalSubcircuitDefinitions", []), "id", f"{path}.externalSubcircuitDefinitions")
     inputs, resolved, originals = [], [], {}
@@ -141,7 +141,7 @@ def load_project(path, mcp):
         (workspace / "project.icproj.json").write_bytes(project_bytes)
         for index, (doc_id, doc) in enumerate(documents.items()):
             at = f"{path}.documents[{doc_id}]"
-            data = _export(mcp, workspace, doc_id, workspace / f"export-{index}.json")
+            data = export_project_cell(mcp, workspace, doc_id, workspace / f"export-{index}.json")
             circuits = rows_at(data.get("circuits"), f"{at}.circuits")
             if len(circuits) != 1 or circuits[0].get("sourceDocumentId") != doc_id:
                 raise ValueError(f"{at}: exporter returned a different Cell")
@@ -153,7 +153,7 @@ def load_project(path, mcp):
             evidence = {}
             if doc_id in source:
                 envelope, location = source[doc_id]
-                evidence = _occurrences(envelope, {key: parts[key] for key in projected}, defaults, externals, location)
+                evidence = verified_occurrences(envelope, {key: parts[key] for key in projected}, defaults, externals, location)
             groups = {member: group["id"] for group in doc.get("instanceGroups", []) for member in group["memberIds"]}
             rows = []
             for identity, item in projected.items():

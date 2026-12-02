@@ -22,6 +22,7 @@
       "bridge_v3.py",
       "project_source.py",
       "prepare.py",
+      "build_project_symbols.py",
       "virtuoso.py",
       "workflow.py",
       "import_one.py",
