@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { commonSource } from "./common-source.mjs";
 import { canvas, canvasDiagnostics, root } from "./canvas.mjs";
 import { convertDesign, loadCatalog } from "../dist/packages/virtuoso-import/adapter/index.js";
@@ -59,6 +60,8 @@ const missing = (items) => items.filter((d) => d.code === "MISSING_MODEL_TARGET"
 test("a rule's model binds every MOS instance of its master, offline and natively", async () => {
   const unbound = await convertDesign(schematic(), table(), { runtime });
   assert.equal(missing(await canvasDiagnostics(unbound.project)).length, 2, "the fixture needs model targets");
+  assert.deepEqual(unbound.project.documents[0].instances.find(({reference}) => reference === "M1").netlist.parameters,
+    {w: "1u", l: "45n"});
 
   const offline = await convertDesign(schematic(), table(models), { runtime });
   const doc = offline.project.documents[0];
@@ -69,6 +72,7 @@ test("a rule's model binds every MOS instance of its master, offline and nativel
       M2: { kind: "model", deviceClass: "mos", name: "pch_demo" },
     },
   );
+  assert.deepEqual(doc.instances.find(({reference}) => reference === "M1").netlist.parameters, {});
   assert.deepEqual(missing(await canvasDiagnostics(offline.project)), []);
 
   const native = await convertNativeSnapshot(schematic(), table(models), { runtime, canvas });
@@ -80,7 +84,55 @@ test("a rule's model binds every MOS instance of its master, offline and nativel
       M2: { kind: "model", deviceClass: "mos", name: "pch_demo" },
     },
   );
+  assert.ok(placed.every((i) => Object.keys(i.parameters ?? {}).length === 0));
   assert.deepEqual(missing(await canvasDiagnostics(native.project)), []);
+});
+
+test("model-bound MOS rules preserve stored drivers and let missing values use PDK defaults", async () => {
+  const source = schematic();
+  const [nmos, pmos] = source.instances;
+  const field = (name, value) => ({name, type: typeof value === "number" ? "int" : "string", value});
+  nmos.effectiveCdfParameters.push(field("fingers", 1), field("multiplier", 1));
+  nmos.properties = [field("w", "1u"), field("fingers", 1), field("nf", 9), field("m", 1), field("ad", "20p")];
+  pmos.effectiveCdfParameters = pmos.effectiveCdfParameters.filter(({name}) => name !== "l");
+  pmos.effectiveCdfParameters.push(field("fingers", 4), field("multiplier", 1));
+  pmos.properties = [field("fingers", 4), field("nf", 1), field("multiplier", 1)];
+  const mappings = table(models);
+  for (const rule of Object.values(mappings.devices)) {
+    rule.parameters = {w: "w", l: "l", fingers: "nf", multiplier: "m"};
+  }
+
+  const native = await convertNativeSnapshot(source, mappings, {runtime, canvas});
+  const placed = native.project.documents[0].instances;
+  assert.deepEqual(placed.find(({name}) => name === "M1").parameters, {w: "1u", nf: "1"});
+  assert.deepEqual(placed.find(({name}) => name === "M2").parameters, {nf: "4", m: "1"});
+  const evidence = JSON.parse(native.project.source.files.find(({path}) => path.startsWith("virtuoso-source/")).content.text);
+  assert.deepEqual(evidence.snapshot.instances.map(({properties, effectiveCdfParameters}) => ({properties, effectiveCdfParameters})),
+    source.instances.map(({properties, effectiveCdfParameters}) => ({properties, effectiveCdfParameters})));
+
+  pmos.properties = pmos.properties.filter(({name}) => name !== "fingers");
+  const offline = await convertDesign(source, mappings, {runtime});
+  const output = offline.project.documents[0].instances;
+  assert.deepEqual(output.find(({reference}) => reference === "M1").netlist.parameters, {w: "1u", nf: "1"});
+  assert.deepEqual(output.find(({reference}) => reference === "M2").netlist.parameters, {m: "1"});
+
+  mappings.devices["fixture/nmos"].parameterSource = "effective-cdf";
+  const compatibility = await convertDesign(source, mappings, {runtime});
+  assert.deepEqual(compatibility.project.documents[0].instances.find(({reference}) => reference === "M1").netlist.parameters,
+    {w: "1u", l: "45n", nf: "1", m: "1"});
+});
+
+test("the shipped drawing rules continue to read effective CDF values", async () => {
+  const builtin = JSON.parse(await readFile(new URL("../rules/builtin/mappings.json", import.meta.url), "utf8"));
+  const source = commonSource();
+  const prepared = prepareMappings(source, builtin, await loadCatalog(runtime));
+  const mos = prepared.items.find(({device}) => device === "gpdk045/nmos1v");
+  assert.equal(mos.origin, "builtin");
+  assert.equal(mos.mapping.model, undefined);
+  const result = await convertDesign(source, prepared.settings, {runtime});
+  const instances = result.project.documents[0].instances;
+  assert.deepEqual(instances.find(({reference}) => reference === "M1").netlist.parameters, {w: "1u", l: "45n"});
+  assert.deepEqual(instances.find(({reference}) => reference === "R1").netlist.parameters, {value: "{Rload}"});
 });
 
 test("model is refused on rules that call a subcircuit or have no device class", async () => {

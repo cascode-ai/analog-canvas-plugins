@@ -2,44 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import test from 'node:test';
 import { canvas, root, withCanvas } from './canvas.mjs';
-import { commonSource } from './common-source.mjs';
+import { triangleCircuit } from './common-source.mjs';
 import { prepareMappings } from '../dist/packages/virtuoso-import/core/index.js';
 import { convertDesign, loadCatalog } from '../dist/packages/virtuoso-import/adapter/index.js';
 
-function triangleCircuit() {
-  const source = commonSource();
-  source.symbols.find((master) => master.id === 'buffer-symbol').shapes = [
-    {
-      id: 'body',
-      layer: 'device',
-      type: 'polygon',
-      points: [
-        [-0.25, -0.125],
-        [-0.25, 0.125],
-        [0.25, 0],
-      ],
-    },
-    {
-      id: 'input-lead',
-      layer: 'device',
-      type: 'line',
-      points: [
-        [-0.375, 0],
-        [-0.25, 0],
-      ],
-    },
-    {
-      id: 'output-lead',
-      layer: 'device',
-      type: 'line',
-      points: [
-        [0.25, 0],
-        [0.375, 0],
-      ],
-    },
-  ];
-  return source;
-}
 const runtime = { root };
 const builtin = JSON.parse(await fs.readFile(new URL('../rules/builtin/mappings.json', import.meta.url)));
 const catalog = await loadCatalog(runtime);

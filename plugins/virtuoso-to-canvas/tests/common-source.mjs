@@ -62,3 +62,18 @@ export function commonSource() {
     warnings: [],
   };
 }
+
+export function triangleCircuit() {
+  const source = commonSource();
+  source.symbols.find((master) => master.id === 'buffer-symbol').shapes = [
+    {
+      id: 'body',
+      layer: 'device',
+      type: 'polygon',
+      points: [[-0.25, -0.125], [-0.25, 0.125], [0.25, 0]],
+    },
+    { id: 'input-lead', layer: 'device', type: 'line', points: [[-0.375, 0], [-0.25, 0]] },
+    { id: 'output-lead', layer: 'device', type: 'line', points: [[0.25, 0], [0.375, 0]] },
+  ];
+  return source;
+}
