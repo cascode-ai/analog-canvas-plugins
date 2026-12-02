@@ -84,6 +84,12 @@ disabled, and checks the live formal pin offsets before importing its callers.
 If a selected Cell depends on a child outside the selection, its symbol must
 already exist with those offsets.
 
+To preserve existing symbol geometry during an OA round trip, put the child
+symbol views in the target library and set `existingChildSymbols: true`
+on the selected process. The adapter checks those live symbols against the
+process map before importing their callers. Child schematics still import
+and verify in dependency order.
+
 For a collapsed array, preparation preserves the order of the exported member
 IDs. When those instances have scalar references in Canvas, pass the
 `reverse-bindings.json` created by Virtuoso to Canvas for the same Project using

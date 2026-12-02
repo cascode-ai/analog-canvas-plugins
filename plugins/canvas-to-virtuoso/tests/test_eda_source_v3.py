@@ -220,6 +220,24 @@ class EdaSourceV3Test(unittest.TestCase):
                                    {"symbol_view": "symbol", "overwrite": False}),
                                   ("audit", ["subcircuit:vector_child"]), ("save", "vector_parent")])
 
+    def test_existing_child_symbol_is_audited_without_regeneration(self):
+        manifest = prepare_v3_manifest(assemble(self.parent, self.child), {})
+        cfg = process_map()
+        cfg["processes"]["demo"]["existingChildSymbols"] = True
+        client = Mock()
+        backend = Virtuoso(manifest, cfg, "demo", client=client)
+        with patch.object(bridge_api(), "validate_process_master_offsets") as audit:
+            backend.open()
+        audit_map = audit.call_args.args[1]["processes"]["demo"]
+        self.assertEqual(set(audit_map["devices"]), {"subcircuit:vector_child"})
+        child = backend.manifest["circuits"][0]
+        backend.verify_one(child, {"cellName": "vector_child", "library": "synthetic_work",
+                                   "verification": {"passed": True}})
+        client.symbol.generate_from_schematic.assert_not_called()
+        cfg["processes"]["demo"]["existingChildSymbols"] = "true"
+        with self.assertRaisesRegex(ValueError, "existingChildSymbols must be a boolean"):
+            Virtuoso(manifest, cfg, "demo", client=client)
+
 
 if __name__ == "__main__":
     unittest.main()

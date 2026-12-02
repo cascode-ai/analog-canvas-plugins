@@ -177,7 +177,10 @@ def child_symbols(circuits, process_map, process):
     """Resolve generated child symbols against the explicit process map."""
     ordered, calls = hierarchy(circuits)
     devices = process_devices(process_map, process)
-    library = process_map["processes"][process]["outputLibrary"]
+    config = process_map["processes"][process]
+    library = config["outputLibrary"]
+    if not isinstance(config.get("existingChildSymbols", False), bool):
+        raise ValueError("existingChildSymbols must be a boolean")
     symbols = {}
     for parent, child, call in calls:
         at = f"{parent['cellName']}/{call['reference']}"
@@ -231,7 +234,10 @@ class Virtuoso:
 
     def schedule(self, sources):
         if self.native_connectivity:
-            self.pending_symbols = {source["sourceDocumentId"] for source in sources} & self.symbols.keys()
+            config = self.process_map["processes"][self.process]
+            self.pending_symbols = set()
+            if not config.get("existingChildSymbols", False):
+                self.pending_symbols = {source["sourceDocumentId"] for source in sources} & self.symbols.keys()
             self.selected_devices = {device_key(instance) for source in sources for instance in source["instances"]}
 
     def audit_devices(self, devices):
