@@ -188,6 +188,98 @@ test("native-convert maps a real array, routes a mixed bus to an asymmetrical po
   await assert.rejects(fs.access(path.join(dir, "bad")), { code: "ENOENT" });
 });
 
+test("native-convert can keep a name-only Cell Pin at its OA insertion", async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "vc-port-position-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const s = nativeExample("R");
+  const port = s.terminals[0];
+  port.name = "IN<1>,CLK";
+  port.pins = [{ instanceId: null, worldCenter: [-9, 2.25] }];
+  s.nativeConnectivity.ports[0].members = ["IN<1>", "CLK"];
+  s.instances[0].properties = [{ name: "r", type: "string", value: "1k" }];
+  s.shapes = [{
+    id: "bus",
+    layer: "wire",
+    type: "line",
+    netId: s.instances[0].terminals[0].netId,
+    points: [[0, 0.125], [0, 0.25]],
+  }];
+  const input = path.join(dir, "source.json");
+  await fs.writeFile(input, JSON.stringify(s));
+  const convert = async (name, flags) => {
+    const out = path.join(dir, name);
+    const receipt = spawnSync(process.execPath, [
+      path.join(root, "dist/packages/cli/src/main.js"),
+      "native-convert", input, "--out", out, "--scale", "160", ...flags,
+    ], { encoding: "utf8" });
+    assert.equal(receipt.status, 0, receipt.stderr || receipt.stdout);
+    return {
+      project: JSON.parse(await fs.readFile(path.join(out, "project.icproj.json"))),
+      report: JSON.parse(await fs.readFile(path.join(out, "report.json"))),
+    };
+  };
+  const fixed = await convert("source", ["--port-placement", "source"]);
+  const defaultStyle = await convert("stub", []);
+  assert.equal(fixed.report.geometry.ports[0].placement, "source");
+  assert.equal(defaultStyle.report.geometry.ports[0].placement, "stub");
+
+  const doc = fixed.project.documents[0];
+  const reportPort = fixed.report.geometry.ports[0];
+  const marker = doc.instances.find((part) => part.id === reportPort.instanceId);
+  assert.deepEqual(marker.coordinate, [-1140, 40]);
+  assert.deepEqual(doc.netlist.terminals[0].signal.members.map((member) => member.name),
+    ["IN<1>", "CLK"]);
+  assert.deepEqual(fixed.report.geometry.wires[0].actual, [[300, 380], [300, 360]]);
+  assert(doc.routes[0].end.junction);
+  const label = doc.annotations.find((row) =>
+    row.visible !== false && row.anchor.kind === "route" &&
+    row.anchor.routeId === doc.routes[0].id && row.bind?.memberEndpoints?.length === 2
+  );
+  assert(label);
+
+  const queries = ["IN<1>", "CLK"].map((name) => ({
+    tool: "inspect", args: { target: { kind: "net", name } },
+  })).concat(["spice", "spectre"].map((format) => ({
+    tool: "netlist_code", args: { action: "read", format },
+  })));
+  const [high, clock, spice, spectre] = await withCanvas(fixed.project, queries);
+  const [oldHigh, oldClock, oldSpice, oldSpectre] = await withCanvas(defaultStyle.project, queries);
+  const endpoints = (net) => net.terminals.map(({ instanceId, pinName, memberId }) =>
+    [instanceId, pinName, memberId]).sort();
+  for (const [after, before] of [[high, oldHigh], [clock, oldClock]]) {
+    assert(after.terminals.some(({ instanceId }) => instanceId === marker.id));
+    assert.deepEqual(endpoints(after), endpoints(before));
+  }
+  for (const [after, before] of [[spice, oldSpice], [spectre, oldSpectre]]) {
+    assert.equal(after.netlist.status, "ready", JSON.stringify({ before: before.netlist, after: after.netlist }));
+    assert.equal(after.netlist.text, before.netlist.text);
+  }
+
+  const position = { x: -1120, y: 40 };
+  const edits = [
+    { kind: "move", target: { kind: "instance", id: marker.id }, position },
+    { kind: "move-annotation", annotationId: label.id, position: { x: 316, y: 367 } },
+  ];
+  const editedFile = path.join(dir, "edited.icproj.json");
+  const [, moved, editedHigh, editedClock, editedSpice, editedSpectre] =
+    await withCanvas(fixed.project, [
+      { tool: "apply_actions", args: { actions: edits } },
+      { tool: "inspect", args: { target: { kind: "object", id: marker.id } } },
+      ...queries,
+      { tool: "export_file", args: { artifact: "project", outputPath: editedFile } },
+    ]);
+  assert.deepEqual(moved.placement.position, position);
+  const edited = JSON.parse(await fs.readFile(editedFile)).documents[0];
+  const movedLabel = edited.annotations.find((row) => row.id === label.id);
+  assert.equal(movedLabel.anchor.routeId, label.anchor.routeId);
+  assert.notDeepEqual(movedLabel.anchor, label.anchor);
+  assert.deepEqual(movedLabel.bind, label.bind);
+  assert.deepEqual(endpoints(editedHigh), endpoints(high));
+  assert.deepEqual(endpoints(editedClock), endpoints(clock));
+  assert.equal(editedSpice.netlist.text, spice.netlist.text);
+  assert.equal(editedSpectre.netlist.text, spectre.netlist.text);
+});
+
 test("port direction follows the standard marker view, orientation and available source geometry", () => {
   const marker = {
     library: "basic",

@@ -235,9 +235,10 @@ const help = `Offline Virtuoso to Analog Canvas converter (no Bridge or LLM)
   bind-child PARENT.icproj.json --child CHILD.icproj.json --settings BINDING.json --out NEW_DIRECTORY [--canvas-mcp PATH]
   reverse-bindings PROJECT.icproj.json --out NEW_DIRECTORY [--eda-source SOURCE.json]
   native-evidence SNAPSHOT --out NEW_DIRECTORY
-  native-convert SNAPSHOT --out NEW_DIRECTORY [--mappings FILE] [--config FILE] [--scale NUMBER|auto] [--model-library FILE] [--canvas-mcp PATH]
+  native-convert SNAPSHOT --out NEW_DIRECTORY [--mappings FILE] [--config FILE] [--scale NUMBER|auto] [--port-placement stub|source] [--model-library FILE] [--canvas-mcp PATH]
   config [FILE]
 Default personal files: INSTALLATION/personal/config.json and personal/mappings.json.
+Native port placement defaults to stub; use source to keep OA insertions and show named stubs.
 Drawing style: convert and native-convert default to Razavi textbook symbols with dashed MOS body lines, including
 supplies; set presentation.bulkVisibility to hide-power-ground in --config FILE to hide body lines on supply nets.
 Unmapped cells share one external subcircuit per OA master under its netlist name; --model-library binds a netlist.
@@ -292,7 +293,7 @@ const allowed: Record<string, string[]> = {
   "native-evidence": ["out"],
   "bind-child": ["child","settings","out","canvas-mcp"],
   "reverse-bindings": ["out","eda-source"],
-  "native-convert": ["out","mappings","scale","config","canvas-mcp","model-library"],
+  "native-convert": ["out","mappings","scale","config","canvas-mcp","model-library","port-placement"],
   catalog: [],
   defaults: [],
   config: [],
@@ -444,11 +445,15 @@ async function main() {
         : path.join(runtime.root, "personal/mappings.json");
     if (command === "native-convert") {
       if (!canvas) throw new BackendError("CANVAS_MCP_REQUIRED", "native-convert needs a local Canvas MCP");
+      const portPlacement = flags["port-placement"];
+      if (portPlacement !== undefined && portPlacement !== "source" && portPlacement !== "stub") {
+        throw new BackendError("ARGUMENT_ERROR", "--port-placement must be stub or source");
+      }
       const out=required("out"), table=prepareMappings(data,await json(path.join(runtime.root,"rules/builtin/mappings.json")),
         catalog,await readPersonal(mappingPath,typeof flags.mappings!=="string")).settings;
       const scale = flags.scale === "auto" ? "auto" : typeof flags.scale === "string" ? Number(flags.scale) : undefined;
       const config=await readUserConfig(typeof flags.config==="string"?flags.config:path.join(runtime.root,"personal/config.json"),typeof flags.config!=="string");
-      const result=await convertNativeSnapshot(data,table,{...options,runtime,canvas,scale:scale??config.conversion.scale,presentation:config.presentation,
+      const result=await convertNativeSnapshot(data,table,{...options,runtime,canvas,scale:scale??config.conversion.scale,portPlacement,presentation:config.presentation,
         modelLibrary:typeof flags["model-library"]==="string"?await json(flags["model-library"]):undefined});
       await bundle(out,{"project.icproj.json":encode(result.project),"report.json":encode(result.report)});
       const {verifiedNets,verifiedDeviceEndpoints,verifiedPortMembers,arrays,wires,sourceDrawingShapesOmitted}=result.report;
