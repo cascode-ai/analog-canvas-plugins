@@ -95,6 +95,10 @@ on the selected process. The adapter checks those live symbols against the
 process map before importing their callers. Child schematics still import
 and verify in dependency order.
 
+To preserve measured, stored OA properties on scalar instances, set
+`sourceInstanceProperties` on the selected process using the source document
+and instance IDs. [Bridge process-map contract](https://github.com/chenzc24/virtuoso-bridge-lite/blob/d9852b756c2d1e058c921493418faffe3241f701/skills/virtuoso/references/schematic-manifest-import.md)
+
 For a collapsed array, preparation preserves the order of the exported member
 IDs. When those instances have scalar references in Canvas, pass the
 `reverse-bindings.json` created by Virtuoso to Canvas for the same Project using
@@ -105,5 +109,5 @@ array range, bit connections, and process map before native import.
 
 The adapter and workflow derive from Analog Canvas, © 2026 Zengchun Chen and Zhishuai
 Zhang, and are licensed under [AGPL-3.0-only](LICENSE). The bundled
-[Virtuoso Bridge revision](https://github.com/chenzc24/virtuoso-bridge-lite/tree/51f17d0d285ee903394081aa96c46850d10c4231)
+[Virtuoso Bridge revision](https://github.com/chenzc24/virtuoso-bridge-lite/tree/d9852b756c2d1e058c921493418faffe3241f701)
 retains its MIT license in the wheel.
