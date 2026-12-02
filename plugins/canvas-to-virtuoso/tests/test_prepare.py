@@ -57,12 +57,16 @@ class PrepareTest(unittest.TestCase):
             occurrence("drawn-D", "D", 25, 30), occurrence("drawn-G", "G", 25, 40),
             occurrence("label-D", "D", 60, 30), occurrence("label-G", "G", 60, 30),
             occurrence("label-S", "S", 65, 60), occurrence("wired-G", "G", 65, 40),
+            occurrence("anchored-G", "G", 70, 55),
         ]
+        geometry["junctions"] = [{"id": "joint-G", "netName": "G", "sourcePosition": point(60, 55)}]
         geometry["annotationStubs"] = [
             {"annotationId": "label-D", "netName": "D", "start": point(40, 30), "end": point(60, 30)},
             {"annotationId": "label-G", "netName": "G", "start": point(60, 40), "end": point(60, 30)},
             {"annotationId": "label-S", "netName": "S", "start": point(40, 60), "end": point(65, 60)},
             {"annotationId": "wired-G", "netName": "G", "start": point(60, 40), "end": point(65, 40)},
+            {"annotationId": "anchored-G", "netName": "G", "anchorJunctionId": "joint-G",
+             "start": point(60, 55), "end": point(70, 55)},
         ]
         geometry["routes"] = [{"id": "wire-G", "netName": "G",
                                "start": {"kind": "terminal", "instanceId": "drawn-G", "pinName": "G",
@@ -77,9 +81,9 @@ class PrepareTest(unittest.TestCase):
         self.assertEqual([p["name"] for p in prepared["ports"]], ["D", "G", "S"])
         geometry = prepared["sourceGeometry"]
         self.assertEqual([p["occurrenceId"] for p in geometry["portOccurrences"]],
-                         ["drawn-D", "drawn-G", "label-S", "wired-G"])
+                         ["drawn-D", "drawn-G", "label-S", "wired-G", "anchored-G"])
         self.assertEqual([stub["annotationId"] for stub in geometry["annotationStubs"]],
-                         ["label-S", "wired-G"])
+                         ["label-S", "wired-G", "anchored-G"])
         self.assertEqual(geometry["routes"][0]["steps"][0]["kind"], "port")
 
 
