@@ -183,6 +183,9 @@ scalar converter maps the configured implicit ground aliases `gnd!` and `0`
 to Canvas global ground `0`. That identity survives omitted pin branches.
 The report lists these source and target identities under `groundNetIdentities`
 and records the MCP comparison under `validation.groundIdentityReadback`.
+When retained pin figures on different source Nets share an exact position,
+`convert` reports both pins, the Nets and the source coordinates. A fallback
+box can still merge multiple figures of a single terminal on its own Net.
 `fidelity.entries` links capture warnings, omitted pins and shapes, unmapped
 parameters, box fallback and model diagnostics to the available source object.
 For a mapped parameter it records both the captured value and the value in the

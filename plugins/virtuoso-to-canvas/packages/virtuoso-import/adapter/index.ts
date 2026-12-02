@@ -296,6 +296,7 @@ export async function convertDesign(
         `Array ${i.name} must be expanded explicitly`,
         { instanceId: i.id, name: i.name, arrayCount: i.arrayCount },
       );
+  validateSourcePinContacts(snapshot);
   const filtered = structuredClone(snapshot);
   const rules = filtered.instances.map((i) => {
     const mapping = mappings.get(i.id)!;
@@ -530,6 +531,43 @@ function pinAt(symbol: CanvasSymbolTable["symbols"][number], name: string): [num
   const pin = symbol.pins.find(p => p.name === name);
   if (!pin) throw new BackendError('CANVAS_SYMBOL_MISSING', `Analog Canvas pin missing: ${symbol.symbolId}.${name}`);
   return [pin.at.x, pin.at.y];
+}
+
+function validateSourcePinContacts(snapshot: Snapshot) {
+  const netNames = new Map(snapshot.nets.map(({id, name}) => [id, name]));
+  const contacts = new Map<string, {
+    sourceId: string;
+    pinName: string;
+    label: string;
+    netId: string;
+    netName: string;
+  }>();
+
+  function check(sourceId: string, label: string, terminal: Snapshot["instances"][number]["terminals"][number]) {
+    const {name: pinName, netId, pins} = terminal;
+    if (netId === null) return;
+    const netName = netNames.get(netId) ?? netId;
+    const contact = {sourceId, pinName, label, netId, netName};
+    for (const {worldCenter: position} of pins) {
+      const key = JSON.stringify(position);
+      const other = contacts.get(key);
+      if (other?.netId === netId) continue;
+      if (other)
+        throw new BackendError(
+          "CONNECTIVITY_MISMATCH",
+          `Source pins ${other.label} (${other.netName}) and ${label} (${netName}) share [${position.join(", ")}]`,
+          {position, contacts: [other, contact]},
+        );
+      contacts.set(key, contact);
+    }
+  }
+
+  // Check every retained figure before a fallback box can merge the contacts of a terminal.
+  for (const instance of snapshot.instances)
+    for (const terminal of instance.terminals)
+      check(instance.id, `${instance.id}.${terminal.name}`, terminal);
+  for (const terminal of snapshot.terminals)
+    check(terminal.id, `Cell Pin ${terminal.name}`, terminal);
 }
 
 export function validateConversion(

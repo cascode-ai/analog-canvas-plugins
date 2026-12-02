@@ -197,9 +197,6 @@ export function sourceArtwork(
   const bounds = { x, y, width: right - x, height: bottom - y };
   if (!Number.isFinite(bounds.width) || !Number.isFinite(bounds.height) || !bounds.width || !bounds.height)
     return fallback('invalid-source-bounds');
-  const id = 'virtuoso-source-' + digest([definition.id, primitives, pins]).slice(0, 24);
-  const layout = { ...box, id, viewBox: bounds, bounds, pins };
-  const component = captured(definition, layout, primitives);
   // Virtuoso shows a pin's name where the master labels it on the pin layer, so a
   // block reads which outside Net meets which pin inside. Canvas draws it past the lead.
   const labelled = new Set(master.shapes.flatMap((raw) => {
@@ -207,6 +204,14 @@ export function sourceArtwork(
       visible: z.boolean().nullish() }).safeParse(raw);
     return label.success && label.data.visible !== false ? [label.data.text] : [];
   }));
+  const visiblePinNames = pins.filter(pin => labelled.has(pin.name)).map(pin => pin.name);
+  // The lead length follows from the existing geometry. Include the visible names in
+  // the identity, keeping the same key for artwork that has no visible pin names.
+  const key: unknown[] = [definition.id, primitives, pins];
+  if (visiblePinNames.length) key.push(visiblePinNames);
+  const id = 'virtuoso-source-' + digest(key).slice(0, 24);
+  const layout = { ...box, id, viewBox: bounds, bounds, pins };
+  const component = captured(definition, layout, primitives);
   for (const pin of component.symbol.pins) {
     if (!labelled.has(pin.name)) continue;
     const lead = primitives.flatMap((primitive) => {
