@@ -130,7 +130,11 @@ braces. The expression itself comes from the current Project.
 The Project's embedded evidence can restore saved instance exceptions. For
 an unchanged native master, its `storedCdfParameters` list may name stored CDF
 strings to copy after callbacks. Entries covered by `parameterMap` take their
-values from the current Project. Use the same generic process map for prepare
+values from the current Project. Use `storedCdfParameterDrivers` on that master
+to associate a saved CDF alias with its driver, for example `{"multi": "simM"}`.
+The alias is eligible when the current Project value matches the captured
+stored driver or when both leave that driver unset. Editing or clearing the
+driver lets the target CDF produce the alias. Use the same process map for prepare
 and import. Create child symbols from the current Project or use the automatic
 symbol generation described above.
 

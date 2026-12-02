@@ -157,7 +157,7 @@ def attach_project_properties(manifest, originals, mapping, process):
             if original is not None:
                 at = f"{circuit['cellName']}/{item['reference']}"
                 device = devices[device_key(item)]
-                properties = stored_properties(original, device, at)
+                properties = stored_properties(original, device, item, at)
                 if properties:
                     item["projectStoredProperties"] = properties
                     item["projectPropertyMaster"] = target_master(device)

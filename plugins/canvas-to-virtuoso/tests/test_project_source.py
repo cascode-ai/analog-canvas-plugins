@@ -125,6 +125,37 @@ class ProjectSourceTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "target master for stored Project properties changed"):
                     Virtuoso(bundle / "schematic.json", cfg, "fixture", client=Mock())
 
+    def test_project_cdf_aliases_follow_current_driver_intent(self):
+        cases = ((None, None, True), ("2", "2", True), ("2", "1", False),
+                 ("2", None, False), (None, "1", False))
+        for captured, authored, preserve_aliases in cases:
+            with self.subTest(captured=captured, authored=authored), TemporaryDirectory() as directory:
+                root = Path(directory)
+                intent = {} if authored is None else {"m": authored}
+                project = make_project({"imported": intent})
+                evidence, = project["source"]["files"]
+                envelope = json.loads(evidence["content"]["text"])
+                occurrence, = envelope["snapshot"]["instances"]
+                occurrence["properties"] = [{"name": name, "type": "string", "value": captured or "1"}
+                                            for name in ("m", "multi")]
+                if captured is not None:
+                    occurrence["properties"].append({"name": "simM", "type": "string", "value": captured})
+                text = json.dumps(envelope)
+                evidence["content"]["text"] = text
+                evidence["hash"] = hashlib.sha256(text.encode()).hexdigest()
+                cfg = mapping()
+                master = cfg["processes"]["fixture"]["devices"]["nmos"]
+                master["parameterMap"]["m"] = "simM"
+                master["storedCdfParameters"] = ["simM", "m", "multi"]
+                master["storedCdfParameterDrivers"] = {"m": "simM", "multi": "simM"}
+                result = run_prepare(root, project, cfg)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                manifest = json.loads((root / "bundle/schematic.json").read_text(encoding="utf-8"))
+                instance, = manifest["circuits"][0]["instances"]
+                self.assertEqual(instance["sourceParameters"], intent)
+                expected = dict.fromkeys(("m", "multi"), captured or "1") if preserve_aliases else {}
+                self.assertEqual(instance.get("projectStoredProperties", {}).get("cdf", {}), expected)
+
     def test_invalid_checksum_or_outside_override_fails_before_creating_bundle(self):
         project = make_project({"imported": {}})
         modified = deepcopy(project)

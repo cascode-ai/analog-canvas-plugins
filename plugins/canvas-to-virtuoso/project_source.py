@@ -177,7 +177,7 @@ def target_master(device):
     return {"library": device["library"], "cell": device["cell"], "view": device.get("view", "symbol")}
 
 
-def stored_properties(original, device, at):
+def stored_properties(original, device, item, at):
     """Read approved stored exceptions for the verified occurrence, without effective CDF fallbacks."""
     properties = keyed(original.get("properties"), "name", f"{at}.source.properties")
     result = {}
@@ -199,9 +199,20 @@ def stored_properties(original, device, at):
         # A driver omitted by the user stays at the target default. Its old
         # stored value cannot get back in through the exception allowlist.
         cdf = {}
-        drivers = set(device.get("parameterMap", {}).values())
+        drivers = {target: source for source, target in device.get("parameterMap", {}).items()}
+        dependencies = device.get("storedCdfParameterDrivers", {})
+        if not isinstance(dependencies, dict) or any(
+            name not in allow or name in drivers or not isinstance(driver, str) or driver not in drivers
+            for name, driver in dependencies.items()
+        ):
+            raise ValueError(f"{at}: storedCdfParameterDrivers must link saved aliases to mapped CDF drivers")
+        parameters = {**item.get("sourceParameters", {}), **device.get("parameterOverrides", {})}
         for name in allow:
             if name in properties and name not in drivers:
+                if name in dependencies:
+                    driver = dependencies[name]
+                    if parameters.get(drivers[driver]) != properties.get(driver, {}).get("value"):
+                        continue
                 value = properties[name].get("value")
                 if not isinstance(value, str) or properties[name].get("type") != "string":
                     raise ValueError(f"{at}.source.properties[{name}]: expected a stored CDF string")
