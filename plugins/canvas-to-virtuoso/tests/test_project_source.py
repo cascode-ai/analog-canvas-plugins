@@ -21,7 +21,9 @@ TARGET = {"kind": "model", "deviceClass": "mos", "name": "fixture_n"}
 
 def projection(identities):
     return {"schema": "analog-canvas-eda-source-v3", "circuits": [{
-        "sourceDocumentId": "demo-doc", "cellName": "fixture", "ports": [], "instanceGroups": [],
+        "sourceDocumentId": "demo-doc", "cellName": "fixture", "instanceGroups": [],
+        "ports": [{"id": "supply", "name": "VSS", "sourceDirection": "generated-supply", "direction": "inout",
+                   "members": [{"id": "supply", "name": "VSS", "netId": f"{identities[0]}-B"}]}],
         "instances": [{
             "id": identity, "reference": f"M{index}", "deviceClass": "mos", "kind": "nmos",
             "sourceTarget": "fixture_n", "sourceLengthUnit": "m",
@@ -101,6 +103,7 @@ class ProjectSourceTest(unittest.TestCase):
                 report = json.loads((bundle / "preflight.json").read_text(encoding="utf-8"))
                 circuit, = manifest["circuits"]
                 old, explicit, new = circuit["instances"]
+                self.assertEqual(circuit["ports"][0]["sourceDirection"], "generated-supply")
                 self.assertEqual(old["sourceParameters"], imported)
                 self.assertEqual(old["reference"], "Moriginal")
                 self.assertEqual(old["projectStoredProperties"], {
