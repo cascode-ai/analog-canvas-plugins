@@ -30,7 +30,12 @@ def _authored_parameters(part, at):
     result = {}
     for name, value in params.items():
         if value is not None and value != "":
-            result[name] = text_at(value, f"{at}.parameters[{name}]")
+            # Canvas treats these four portable MOS drivers case-insensitively.
+            # Native CDF names and additional process-specific fields retain their spelling.
+            key = name.lower() if name.lower() in ("w", "l", "m", "nf") else name
+            if key in result:
+                raise ValueError(f"{at}.parameters[{name}]: duplicate MOS driver {key}")
+            result[key] = text_at(value, f"{at}.parameters[{name}]")
     return result
 
 

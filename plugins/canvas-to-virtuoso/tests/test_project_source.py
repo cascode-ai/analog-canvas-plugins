@@ -125,6 +125,18 @@ class ProjectSourceTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "target master for stored Project properties changed"):
                     Virtuoso(bundle / "schematic.json", cfg, "fixture", client=Mock())
 
+    def test_project_mos_driver_names_ignore_source_case_and_preserve_cdf_case(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            cfg = mapping()
+            cfg["processes"]["fixture"]["devices"]["nmos"]["parameterMap"]["w"] = "GateWidth"
+            result = run_prepare(root, make_project({"new": {"W": "7u", "L": "200n", "NF": "3", "M": "1"}}), cfg)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            item, = json.loads((root / "bundle/schematic.json").read_text())["circuits"][0]["instances"]
+            self.assertEqual(item["sourceParameters"], {"w": "7E-6", "l": "2.00E-7", "nf": "3", "m": "1"})
+            writes, = json.loads((root / "bundle/preflight.json").read_text())["circuits"][0]["mosParameterWrites"]
+            self.assertEqual(writes["drivers"]["w"], "GateWidth")
+
     def test_project_cdf_aliases_follow_current_driver_intent(self):
         cases = ((None, None, True), ("2", "2", True), ("2", "1", False),
                  ("2", None, False), (None, "1", False))
