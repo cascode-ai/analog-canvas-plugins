@@ -235,6 +235,14 @@ export function scanDesign(
   });
 }
 
+export function usesStoredParameters(
+  mapping: Pick<Mapping, "symbol" | "model" | "parameterSource">,
+): boolean {
+  if (mapping.parameterSource !== undefined)
+    return mapping.parameterSource === "properties";
+  return mapping.model !== undefined && (mapping.symbol === "nmos" || mapping.symbol === "pmos");
+}
+
 export function validateMapping(
   item: Pick<InventoryItem, "master" | "pinNames" | "parameterNames">,
   input: unknown,
@@ -270,8 +278,9 @@ export function validateMapping(
       "TARGET_PIN_COVERAGE",
       "Target pins must all be accounted for; no implicit bulk ties",
     );
+  const storedParameters = usesStoredParameters(mapping);
   for (const [source, to] of Object.entries(mapping.parameters)) {
-    if (!item.parameterNames.includes(source))
+    if (!storedParameters && !item.parameterNames.includes(source))
       throw new BackendError("UNKNOWN_PARAMETER", source);
     if (!target.parameters.includes(to))
       throw new BackendError("UNKNOWN_TARGET_PARAMETER", to);
@@ -381,7 +390,9 @@ export function recommendMappings(
         add(
           {
             ...built.mapping,
-            parameters: parametersFor(item, built.mapping.symbol, catalog),
+            parameters: built.mapping.model || built.mapping.parameterSource
+              ? built.mapping.parameters
+              : parametersFor(item, built.mapping.symbol, catalog),
           },
           "builtin",
           [`Exact built-in rule ${built.id}; requires explicit confirmation`],

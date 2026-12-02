@@ -150,6 +150,17 @@ result and writes it at Canvas's current version.
 
 3. Import `design/project.icproj.json` in the Canvas editor.
 
+A rule that binds `nmos` or `pmos` to a `model` reads its configured CDF
+driver fields from stored instance properties by default. A mapping such as
+`"fingers": "nf"` writes the Canvas field when `fingers` is stored on the
+source instance, including an explicitly stored `1`. Missing driver values
+leave the fields unset. The embedded snapshot retains the stored properties
+and effective CDF values.
+
+Set `parameterSource` to `"effective-cdf"` to use effective CDF values as a
+fallback for missing stored properties. Rules without a MOS model use that
+fallback by default. Set `"properties"` to read stored properties only.
+
 Use `--scale auto` (or enter `auto` in the Virtuoso Scale field) to fit a
 single drawing scale to the mapped symbols. The converter compares pin
 spans in the snapshot with the native symbol pins and records each estimate

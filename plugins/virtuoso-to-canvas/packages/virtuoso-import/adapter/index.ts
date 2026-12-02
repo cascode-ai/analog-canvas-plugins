@@ -21,6 +21,7 @@ import {
   validateSnapshot,
   projectMappings,
   stable,
+  usesStoredParameters,
   BackendError,
   type Catalog,
   type MappingPackage,
@@ -303,9 +304,9 @@ export async function convertDesign(
     const spec = catalog.find((s) => s.id === mapping.symbol);
     const keep = new Set(Object.keys(mapping.parameters));
     i.properties = i.properties.filter((p) => keep.has(p.name));
-    i.effectiveCdfParameters = i.effectiveCdfParameters.filter((p) =>
-      keep.has(p.name),
-    );
+    i.effectiveCdfParameters = usesStoredParameters(mapping)
+      ? []
+      : i.effectiveCdfParameters.filter((p) => keep.has(p.name));
     return {
       instanceId: i.id,
       library: i.library,
