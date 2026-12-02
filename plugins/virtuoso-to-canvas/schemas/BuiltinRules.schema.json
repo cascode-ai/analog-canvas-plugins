@@ -68,7 +68,10 @@
               },
               "parameterSource": {
                 "type": "string",
-                "const": "properties"
+                "enum": [
+                  "properties",
+                  "effective-cdf"
+                ]
               },
               "externalSimulator": {
                 "type": "string",

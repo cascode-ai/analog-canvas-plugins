@@ -63,6 +63,7 @@ test("scan and personal apply keep MOS and gate bindings when editing parameters
   Object.assign(gate, {library: "demo", cell: "nand"});
   mos.effectiveCdfParameters.find(({name}) => name === "l").value = "240n";
   mos.properties = structuredClone(mos.effectiveCdfParameters);
+  mos.effectiveCdfParameters.push({name: "multiplier", type: "int", value: 1});
   const omitPins = ["Z_AUX", "A_AUX"];
   data.symbols.find(({id}) => id === mos.symbolId).terminals.push(
     ...omitPins.map(name => ({name, netId: null, pins: []})));
@@ -79,7 +80,7 @@ test("scan and personal apply keep MOS and gate bindings when editing parameters
     {name: "hspiceD", termOrder: ["A", "B", "Y"], componentName: null, modelName: "spice_default"},
   ]};
   const mosRule = {symbol: "nmos", pins: {D: "D", G: "G", S: "S", B: "B"},
-    parameters: {w: "w"}, parameterSource: "properties", omitPins, model: "demo_nmos"};
+    parameters: {w: "w"}, omitPins, model: "demo_nmos"};
   const gateRule = {symbol: "nand-gate", pins: {A: "A", B: "B", Y: "Y"}, parameters: {}, omitPins: [],
     externalSimulator: "spectre", externalName: "demo_nand"};
   const boxRule = {symbol: "generic-box", pins: {}, parameters: {}, omitPins: [],
@@ -96,13 +97,13 @@ test("scan and personal apply keep MOS and gate bindings when editing parameters
     retained.set(symbol, Object.fromEntries([...fields.matchAll(/list\("([^"]+)" "([^"]+)"\)/g)]
       .map(([, key, value]) => [key, value])));
   }
-  assert.deepEqual(retained.get("nmos"), {model: mosRule.model, parameterSource: "properties"});
+  assert.deepEqual(retained.get("nmos"), {model: mosRule.model});
   assert.deepEqual(retained.get("nand-gate"), {
     externalSimulator: gateRule.externalSimulator, externalName: gateRule.externalName,
   });
   assert.deepEqual(retained.get("generic-box"), {externalName: boxRule.externalName});
 
-  const parameters = {...mosRule.parameters, l: "l"};
+  const parameters = {...mosRule.parameters, l: "l", multiplier: "m"};
   const pins = {...gateRule.pins, A: "B", B: "A"};
   const edited = {[mosDevice]: {...mosRule, parameters}, [gateDevice]: {...gateRule, pins}, [boxDevice]: boxRule};
   for (const [name, rule] of Object.entries(edited)) {

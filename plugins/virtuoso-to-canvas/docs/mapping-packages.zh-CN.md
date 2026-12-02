@@ -23,7 +23,9 @@
 
 `库名/cell名` 是器件分类键，与 view、实例参数值、模型证据无关。名称区分大小写。`pins`、`parameters` 左侧为源名称，右侧为目标名称；参数不进行表达式执行或单位转换；不是 SPICE 数值的取值（如设计变量 `Rload`）写成 Canvas 的表达式 `{Rload}`。未映射的参数不进入绘图结果，原快照不变。
 
-已核实某个 master 的 CDF 驱动字段时，可以设置 `"parameterSource": "properties"`，并在 `parameters` 中列出这些字段。例如把 `fingers` 映射为 `nf`，实例保存了 `fingers` 才会写入 Canvas，显式保存的 `1` 也会写入。缺失的驱动字段留空，同名 effective CDF 默认值和回调生成的别名保存在原始快照证据中。省略 `parameterSource` 时，仍按实例属性优先、effective CDF 补全的规则读取。
+为 `nmos` 或 `pmos` 规则指定 `model` 后，默认只读取 `parameters` 中指定的存储属性。请填写已核实的 CDF 驱动字段。例如把 `fingers` 映射为 `nf`，实例保存了 `fingers` 才会写入 Canvas，显式保存的 `1` 也会写入。缺失的驱动字段留空，原始快照仍保留存储属性和 effective CDF 值。
+
+如需用 effective CDF 补全缺失字段，设置 `"parameterSource": "effective-cdf"`。没有绑定 MOS 模型的规则默认采用这种补全方式，也可通过 `"parameterSource": "properties"` 指定只读取存储属性。
 
 `nmos` 和 `pmos` 规则可以写 `model`，例如 `"model": "nch_lvt"`。该器件的所有实例都绑定到这个模型名，离线转换也会写入。不写 `model` 时不绑定，Canvas 报 `MISSING_MODEL_TARGET`，只影响网表。其他符号写 `model` 报 `INVALID_MODEL_MAPPING`；方框和逻辑门调用的子电路用 `externalName` 命名。
 
@@ -56,7 +58,7 @@
 }
 ```
 
-按源器件的真实引脚名称填写。每个源引脚只出现一次，并选择映射或省略。省略端子不会短接其他引脚。常规规则要求在每个保留实例的实例属性或 effective CDF 中找到源参数。使用 `"parameterSource": "properties"` 时，缺失的驱动字段留空。
+按源器件的真实引脚名称填写。每个源引脚只出现一次，并选择映射或省略。省略端子不会短接其他引脚。使用 effective CDF 补全时，每个保留实例都需要在实例属性或 effective CDF 中提供映射的源参数。只读取存储属性时，缺失的驱动字段留空。
 
 原始连接留在 `source.snapshot.json`，简化电路在 `filtered.snapshot.json`。`report.json` 中记录省略的实例、引脚、网络以及形式端口。只裁剪专用叶支线，保护共享主干；剩余连接仍验证。省略后的图不是完整源设计的电气等价表示。
 
