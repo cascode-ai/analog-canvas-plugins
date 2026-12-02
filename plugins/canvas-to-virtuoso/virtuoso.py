@@ -50,6 +50,34 @@ def unmapped_devices(source, process_map, process):
     return None
 
 
+def _drop_redundant_port_annotations(geometry):
+    stubs = geometry.get("annotationStubs", [])
+    if not stubs:
+        return
+    annotated = {stub["annotationId"] for stub in stubs}
+    ports = {port["occurrenceId"]: port for port in geometry["portOccurrences"]}
+    drawn = {(port["name"], port["netName"]) for occurrence, port in ports.items()
+             if occurrence not in annotated and not port.get("synthesized")}
+    referenced = {endpoint.get("instanceId") for route in geometry["routes"]
+                  for endpoint in (route["start"], *route["steps"])}
+    referenced.update(endpoint.get("instanceId") for contact in geometry["contacts"]
+                      for endpoint in contact["endpoints"])
+
+    # The Bridge labels separate wire islands with their net name. A loose
+    # annotation for an existing pin must not add wire and pin geometry.
+    redundant = set()
+    for stub in stubs:
+        occurrence = stub["annotationId"]
+        port = ports.get(occurrence)
+        if (port and occurrence not in referenced and not stub.get("anchorJunctionId")
+                and stub["netName"] == port["netName"]
+                and (port["name"], port["netName"]) in drawn):
+            redundant.add(occurrence)
+    geometry["annotationStubs"] = [stub for stub in stubs if stub["annotationId"] not in redundant]
+    geometry["portOccurrences"] = [port for port in geometry["portOccurrences"]
+                                   if port["occurrenceId"] not in redundant]
+
+
 def prepare_manifest(source):
     """Adapt the Canvas source projection, without applying HES size policies."""
     if source.get("schema") != SOURCE_SCHEMA:
@@ -58,6 +86,7 @@ def prepare_manifest(source):
     result["schema"] = "virtuoso-bridge-exact-schematic-v1"
     for circuit in result["circuits"]:
         geometry = circuit["sourceGeometry"]
+        _drop_redundant_port_annotations(geometry)
         # Bridge's current native interface/check contract uses bidirectional pins.
         # Keep the original direction as metadata, separate from that target policy.
         for port in circuit["ports"] + geometry["portOccurrences"] + geometry.get("localBulkLabels", []):
