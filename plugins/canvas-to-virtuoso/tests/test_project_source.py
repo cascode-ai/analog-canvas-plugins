@@ -71,17 +71,18 @@ def mapping():
             }}}}}
 
 
-def run_prepare(root, project, cfg):
+def run_prepare(root, project, cfg, projected=None):
     project_path, map_path, mcp = (root / name for name in ("project.icproj.json", "map.json", "mcp.mjs"))
     project_path.write_text(json.dumps(project), encoding="utf-8")
     map_path.write_text(json.dumps(cfg), encoding="utf-8")
     identities = [part["id"] for part in project["documents"][0]["instances"]]
+    fixture = projection(identities) if projected is None else projected
     mcp.write_text('''import {readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 const request = JSON.parse(readFileSync(0, "utf8"));
 const project = JSON.parse(readFileSync(join(process.argv[3], "project.icproj.json"), "utf8"));
 if (request.artifact !== "eda-source-v3" || request.documentId !== project.documents[0].id) process.exit(1);
-writeFileSync(request.outputPath, JSON.stringify(''' + json.dumps(projection(identities)) + "));\n", encoding="utf-8")
+writeFileSync(request.outputPath, JSON.stringify(''' + json.dumps(fixture) + "));\n", encoding="utf-8")
     result = subprocess.run([sys.executable, str(PLUGIN / "prepare.py"), "--project", str(project_path),
                              "--canvas-mcp", str(mcp), "--process-map", str(map_path), "--process", "fixture",
                              "--output", str(root / "bundle")], capture_output=True, text=True)
@@ -141,6 +142,28 @@ class ProjectSourceTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertIn(message, result.stderr)
                 self.assertFalse((root / "bundle").exists())
+
+    def test_project_expression_reaches_cdf_without_spice_delimiters(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = make_project({"cap": {"value": "{unit_cap * 2}"}})
+            project["source"]["files"].clear()
+            part, = project["documents"][0]["instances"]
+            part.update(type="capacitor", target={"kind": "primitive", "deviceClass": "capacitor"})
+            source = projection(["cap"])
+            instance, = source["circuits"][0]["instances"]
+            instance.update(deviceClass="capacitor", sourceParameters=part["parameters"])
+            instance["nodes"] = [dict(node, pinName=name, sourcePinName=name)
+                                 for node, name in zip(instance["nodes"], ("P", "N"))]
+            cfg = mapping()
+            cfg["processes"]["fixture"]["devices"]["capacitor"] = {
+                "library": "fixture_pdk", "cell": "capacitor", "pinOffsets": {"P": [0, 10], "N": [-10, 0]},
+                "parameterMap": {"value": "c"},
+            }
+            result = run_prepare(root, project, cfg, source)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            manifest = json.loads((root / "bundle/schematic.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["circuits"][0]["instances"][0]["sourceParameters"], {"value": "unit_cap * 2"})
 
 
 if __name__ == "__main__":

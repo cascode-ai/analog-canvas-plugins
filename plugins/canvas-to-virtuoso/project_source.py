@@ -34,6 +34,14 @@ def _authored_parameters(part, at):
     return result
 
 
+def _cdf_parameters(params, at):
+    # Canvas wraps expressions for SPICE. The delimiters are not part of the
+    # corresponding CDF value, even when the current Project edits it.
+    return {name: text_at(value[1:-1], f"{at}.sourceParameters[{name}]")
+            if value.startswith("{") and value.endswith("}") else value
+            for name, value in params.items()}
+
+
 def _identity(part, defaults, externals, at):
     symbol = text_at(part.get("type") or part.get("symbolId"), f"{at}.symbolId")
     target = part.get("target") or _netlist(part, at).get("binding") or defaults.get(symbol, {}).get("target")
@@ -153,6 +161,8 @@ def load_project(path, mcp):
                 if item["deviceClass"] == "mos":
                     item["sourceParameters"] = _authored_parameters(parts[identity], here)
                     item["persistMappedParameters"] = bool(item["sourceParameters"])
+                parameters = object_at(item.get("sourceParameters"), f"{here}.sourceParameters")
+                item["sourceParameters"] = _cdf_parameters(parameters, here)
                 if identity in evidence:
                     row, snapshot_instance = evidence[identity]
                     rows.append({**row, "current": {"groupId": groups.get(identity), "reference": item["reference"]}})

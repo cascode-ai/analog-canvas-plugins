@@ -124,6 +124,9 @@ masters. A field present on the Project instance is written even when its
 value equals the master default. Clearing a field returns it to the target PDK
 default. `preflight.json` lists the planned driver writes for each MOS.
 
+Canvas parameter expressions are written to CDF without the enclosing SPICE
+braces. The expression itself comes from the current Project.
+
 The Project's embedded evidence can restore saved instance exceptions. For
 an unchanged native master, its `storedCdfParameters` list may name stored CDF
 strings to copy after callbacks. Entries covered by `parameterMap` take their
