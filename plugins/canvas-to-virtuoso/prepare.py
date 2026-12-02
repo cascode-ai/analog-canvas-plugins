@@ -51,9 +51,9 @@ def combine(paths, binding_paths):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", required=True, type=Path, action="append",
-                        help="Canvas eda-source v2 or v3 JSON; repeat for several Cells")
+                        help="Canvas eda-source v2 or v3 JSON. Repeat for several Cells.")
     parser.add_argument("--reverse-bindings", default=[], type=Path, action="append",
-                        help="Reverse-bindings JSON with native member names for v3 arrays; repeat as needed")
+                        help="Reverse-bindings JSON with native member names for v3 arrays. Repeat as needed.")
     parser.add_argument("--process-map", required=True, type=Path)
     parser.add_argument("--process", required=True)
     parser.add_argument("--output", required=True, type=Path, help="New bundle directory")

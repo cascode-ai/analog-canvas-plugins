@@ -6,16 +6,16 @@
       "sourceDocumentId": "parent",
       "nets": [
         {
-          "id": "parent-net-1",
-          "name": "A<1>",
-          "netlistName": "A_1_",
+          "id": "parent-net-0",
+          "name": "A<0>",
+          "netlistName": "A_0_",
           "scope": "local",
           "aliases": []
         },
         {
-          "id": "parent-net-0",
-          "name": "A<0>",
-          "netlistName": "A_0_",
+          "id": "parent-net-1",
+          "name": "A<1>",
+          "netlistName": "A_1_",
           "scope": "local",
           "aliases": []
         }
@@ -24,8 +24,8 @@
         {
           "id": "parent-port",
           "name": "A<1:0>",
-          "sourceDirection": "input",
           "direction": "input",
+          "sourceDirection": "input",
           "members": [
             {
               "id": "parent-bit-1",
@@ -107,7 +107,6 @@
         "portOccurrences": [
           {
             "occurrenceId": "parent-port-marker",
-            "portId": "parent-port",
             "sourceSymbolId": "port",
             "sourcePoint": {
               "x": 0,
@@ -116,7 +115,8 @@
             "sourceTransform": {
               "rotation": 0,
               "mirror": "none"
-            }
+            },
+            "portId": "parent-port"
           }
         ],
         "internalNetMarkers": [],
@@ -128,21 +128,21 @@
             "netId": "parent-net-1",
             "endpoints": [
               {
-                "kind": "port",
-                "occurrenceId": "parent-port-marker",
-                "memberId": "parent-bit-1",
-                "sourcePoint": {
-                  "x": 0,
-                  "y": 0
-                }
-              },
-              {
                 "kind": "terminal",
                 "instanceId": "child-call",
                 "pinName": "B<0:1>",
                 "memberId": "child-bit-0",
                 "sourcePoint": {
                   "x": 250,
+                  "y": 0
+                }
+              },
+              {
+                "kind": "port",
+                "occurrenceId": "parent-port-marker",
+                "memberId": "parent-bit-1",
+                "sourcePoint": {
+                  "x": 0,
                   "y": 0
                 }
               }
@@ -152,21 +152,21 @@
             "netId": "parent-net-0",
             "endpoints": [
               {
-                "kind": "port",
-                "occurrenceId": "parent-port-marker",
-                "memberId": "parent-bit-0",
-                "sourcePoint": {
-                  "x": 0,
-                  "y": 0
-                }
-              },
-              {
                 "kind": "terminal",
                 "instanceId": "child-call",
                 "pinName": "B<0:1>",
                 "memberId": "child-bit-1",
                 "sourcePoint": {
                   "x": 250,
+                  "y": 0
+                }
+              },
+              {
+                "kind": "port",
+                "occurrenceId": "parent-port-marker",
+                "memberId": "parent-bit-0",
+                "sourcePoint": {
+                  "x": 0,
                   "y": 0
                 }
               }

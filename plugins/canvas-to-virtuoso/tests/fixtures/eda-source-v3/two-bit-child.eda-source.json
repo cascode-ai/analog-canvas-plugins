@@ -24,8 +24,8 @@
         {
           "id": "child-port",
           "name": "B<0:1>",
-          "sourceDirection": "input",
           "direction": "input",
+          "sourceDirection": "input",
           "members": [
             {
               "id": "child-bit-0",
@@ -53,7 +53,6 @@
         "portOccurrences": [
           {
             "occurrenceId": "child-port-marker",
-            "portId": "child-port",
             "sourceSymbolId": "port",
             "sourcePoint": {
               "x": 0,
@@ -62,7 +61,8 @@
             "sourceTransform": {
               "rotation": 0,
               "mirror": "none"
-            }
+            },
+            "portId": "child-port"
           }
         ],
         "internalNetMarkers": [],

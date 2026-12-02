@@ -56,6 +56,10 @@ def route_endpoint(row, member=None):
     return endpoint
 
 
+def drawing_port(row):
+    return next(point for point in row["endpoints"] if point["kind"] == "port")
+
+
 class EdaSourceV3Test(unittest.TestCase):
     def setUp(self):
         self.parent, self.child = fixture("parent"), fixture("child")
@@ -118,26 +122,31 @@ class EdaSourceV3Test(unittest.TestCase):
 
     def test_coincident_lanes_and_branch_aliases_keep_their_ids_and_scopes(self):
         source = cell(self.parent)
-        source["nets"][0]["aliases"] = [{"name": "branch_high", "scope": "local"}]
+        high_net = next(net for net in source["nets"] if net["id"] == "parent-net-1")
+        high_net["aliases"] = [{"name": "branch_high", "scope": "local"}]
         source["nets"].extend({"id": scope, "name": "CLK", "netlistName": "CLK", "scope": scope, "aliases": []}
                               for scope in ("local", "global"))
         geometry = source["sourceGeometry"]
         one, zero = geometry["unrouted"]
-        geometry["routes"].append({"id": "bus", "start": route_endpoint(one["endpoints"][0]),
-                                   "steps": [route_endpoint(one["endpoints"][1])],
-                                   "members": [{"id": f"lane-{i}", "netId": row["netId"],
-                                                "startMemberId": row["endpoints"][0]["memberId"],
-                                                "endMemberId": row["endpoints"][1]["memberId"]}
-                                               for i, row in enumerate((one, zero))]})
+        lanes = []
+        for i, row in enumerate((one, zero)):
+            port = drawing_port(row)
+            terminal = next(point for point in row["endpoints"] if point["kind"] == "terminal")
+            lanes.append({"id": f"lane-{i}", "netId": row["netId"],
+                          "startMemberId": port["memberId"], "endMemberId": terminal["memberId"]})
+        start = drawing_port(one)
+        end = next(point for point in one["endpoints"] if point["kind"] == "terminal")
+        geometry["routes"].append({"id": "bus", "start": route_endpoint(start),
+                                   "steps": [route_endpoint(end)], "members": lanes})
         for branch, row in zip(("high", "low"), (one, zero)):
             stop = {"x": 0, "y": 50 if branch == "high" else -50}
             geometry["junctions"].append({"id": branch, "netId": row["netId"], "sourcePoint": stop})
             geometry["routes"].append({"id": branch, "netId": row["netId"],
-                                       "start": row["endpoints"][0],
+                                       "start": drawing_port(row),
                                        "steps": [{"kind": "junction", "junctionId": branch, "sourcePoint": stop}]})
         manifest = prepare_v3_manifest(assemble(self.parent, self.child), {})
         parent = manifest["circuits"][1]
-        self.assertEqual(parent["nets"], ["A<1>", "A<0>", "CLK", "CLK!"])
+        self.assertCountEqual(parent["nets"], ["A<1>", "A<0>", "CLK", "CLK!"])
         self.assertEqual(parent["netAliases"], {"A<1>": ["branch_high"]})
         bus, high, low = parent["sourceGeometry"]["routes"]
         self.assertEqual(bus["netNames"], ["A<1>", "A<0>"])
@@ -145,6 +154,74 @@ class EdaSourceV3Test(unittest.TestCase):
         self.assertEqual(high["start"]["sourcePoint"], low["start"]["sourcePoint"])
         geometry["routes"][0]["members"][0]["endMemberId"] = "child-bit-1"
         with self.assertRaisesRegex(ValueError, r"routes\[bus\].*expected 'parent-net-1'"):
+            assemble(self.parent, self.child)
+
+    def test_internal_marker_resolves_to_named_junction_before_oa(self):
+        source = cell(self.parent)
+        source["nets"].append({"id": "internal", "name": "PWR", "netlistName": "PWR",
+                               "scope": "global", "aliases": []})
+        drawing = source["sourceGeometry"]
+        point, stop = {"x": 0, "y": -50}, {"x": 100, "y": -50}
+        drawing["internalNetMarkers"] = [{"occurrenceId": "power", "sourceSymbolId": "supply",
+                                          "sourcePoint": point, "netId": "internal",
+                                          "sourceTransform": {"rotation": 0, "mirror": "none"}}]
+        drawing["junctions"].append({"id": "marker:power", "netId": "internal", "sourcePoint": stop})
+        drawing["routes"].append({"id": "internal-wire", "netId": "internal",
+                                  "start": {"kind": "port", "occurrenceId": "power", "sourcePoint": point},
+                                  "steps": [{"kind": "junction", "junctionId": "marker:power", "sourcePoint": stop}]})
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            run = prepare_cli(root, self.parent, self.child, process_map())
+            self.assertEqual(run.returncode, 0, run.stderr)
+            manifest = json.loads((root / "bundle/schematic.json").read_text(encoding="utf-8"))
+        parent = manifest["circuits"][1]
+        geometry = parent["sourceGeometry"]
+        route, = geometry["routes"]
+        converted = next(row for row in geometry["junctions"] if row["id"] == route["start"]["junctionId"])
+        self.assertEqual((route["start"]["kind"], route["netName"]), ("junction", "PWR!"))
+        self.assertNotEqual(converted["id"], route["steps"][0]["junctionId"])
+        self.assertEqual((converted["netName"], converted["sourcePosition"]), ("PWR!", point))
+        self.assertEqual(len(parent["ports"]), 1)
+        drawing["internalNetMarkers"][0]["netId"] = "parent-net-0"
+        with self.assertRaisesRegex(ValueError, r"routes\[internal-wire\].start.*expected 'internal'"):
+            assemble(self.parent, self.child)
+
+    def test_formal_ports_sharing_a_contact_preserve_target_pins_and_selected_member(self):
+        source = cell(self.parent)
+        point = {"x": 250, "y": 0}
+        for name in ("P", "Q"):
+            member = f"child-{name}"
+            child_port = cell(self.child)["ports"][0]
+            cell(self.child)["ports"].append({**child_port, "id": member, "name": name,
+                                             "members": [{"id": member, "name": name, "netId": "child-net-0"}]})
+            source["instances"][0]["nodes"].append({"pinName": name, "sourcePinName": "shared", "sourcePoint": point,
+                                                    "netId": "parent-net-1", "terminal": {
+                                                        "id": member, "name": name, "memberId": member}})
+        drawing = source["sourceGeometry"]
+        for route_id, member, y in (("selected", "child-Q", -100), ("common", None, 100)):
+            stop = {"x": 250, "y": y}
+            drawing["junctions"].append({"id": route_id, "netId": "parent-net-1", "sourcePoint": stop})
+            endpoint = {"kind": "terminal", "instanceId": source["instances"][0]["id"],
+                        "pinName": "shared", "sourcePoint": point}
+            drawing["routes"].append({"id": route_id, "netId": "parent-net-1", "start": route_endpoint(endpoint, member),
+                                      "steps": [{"kind": "junction", "junctionId": route_id, "sourcePoint": stop}]})
+        cfg = process_map()
+        cfg["processes"]["demo"]["devices"]["subcircuit:vector_child"]["pinOffsets"].update(P=[50, 0], Q=[0, 50])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            run = prepare_cli(root, self.parent, self.child, cfg)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            manifest = json.loads((root / "bundle/schematic.json").read_text(encoding="utf-8"))
+        parent = manifest["circuits"][1]
+        nodes = {node["pinName"]: node for node in parent["instances"][0]["nodes"]}
+        selected, common = parent["sourceGeometry"]["routes"]
+        self.assertEqual(nodes["P"]["netName"], nodes["Q"]["netName"])
+        self.assertNotEqual(nodes["P"]["sourcePinName"], nodes["Q"]["sourcePinName"])
+        self.assertEqual(selected["start"]["pinName"], nodes["Q"]["sourcePinName"])
+        self.assertEqual(common["start"]["pinName"], nodes["P"]["sourcePinName"])
+        source["instances"][0]["nodes"][-1]["netId"] = "parent-net-0"
+        drawing["routes"][0]["netId"] = drawing["junctions"][0]["netId"] = "parent-net-0"
+        with self.assertRaisesRegex(ValueError, r"routes\[common\].start: select one terminal member"):
             assemble(self.parent, self.child)
 
     def add_array(self, label, references):
@@ -176,6 +253,10 @@ class EdaSourceV3Test(unittest.TestCase):
                             and item["nodes"][0]["sourcePoint"] is None for item in followers))
         cell(self.parent)["instances"][-1]["sourcePosition"] = {"x": 30, "y": 30}
         with self.assertRaisesRegex(ValueError, r"instances\[up-1\].sourceTransform"):
+            assemble(self.parent, self.child)
+        cell(self.parent)["instances"][-1]["sourcePosition"] = None
+        cell(self.parent)["instances"][1]["nodes"][0]["sourcePoint"] = None
+        with self.assertRaisesRegex(ValueError, r"instances\[down-0\].nodes\[0\].sourcePoint"):
             assemble(self.parent, self.child)
 
     def test_reverse_bindings_supply_original_member_names_in_group_order(self):

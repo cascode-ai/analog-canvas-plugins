@@ -157,7 +157,7 @@ class Cell:
                         text_at(terminal.get(field), f"{here}.terminal.{field}")
                 if "sourcePoint" not in node:
                     raise ValueError(f"{here}.sourcePoint: required")
-                if node["sourcePoint"] is not None:
+                if item["sourcePosition"] is not None:
                     point_at(node["sourcePoint"], f"{here}.sourcePoint")
             if kind == "subcircuit":
                 child = self.check_call(item, nodes, documents, at)
@@ -201,6 +201,7 @@ class Drawing:
         self.cell = cell
         self.at = f"{cell.at}.sourceGeometry"
         self.occurrences = keyed(cell.geometry.get("portOccurrences"), "occurrenceId", f"{self.at}.portOccurrences")
+        self.markers = keyed(cell.geometry.get("internalNetMarkers"), "occurrenceId", f"{self.at}.internalNetMarkers")
         self.ports = {key: {member["id"]: member["netId"] for member in port["members"]}
                       for key, port in cell.ports.items()}
         self.junctions = {}
@@ -216,6 +217,14 @@ class Drawing:
                 raise ValueError(f"{at}.portId: unknown formal port {port_id!r}")
             point_at(occurrence.get("sourcePoint"), f"{at}.sourcePoint")
             transform_at(occurrence.get("sourceTransform"), f"{at}.sourceTransform")
+        for key, marker in self.markers.items():
+            at = f"{self.at}.internalNetMarkers[{key}]"
+            if key in self.occurrences:
+                raise ValueError(f"{at}: occurrence ID is also a formal port occurrence")
+            self.cell.net(marker.get("netId"), f"{at}.netId")
+            text_at(marker.get("sourceSymbolId"), f"{at}.sourceSymbolId")
+            point_at(marker.get("sourcePoint"), f"{at}.sourcePoint")
+            transform_at(marker.get("sourceTransform"), f"{at}.sourceTransform")
 
     def signals(self, row, at):
         if "members" not in row:
@@ -227,7 +236,7 @@ class Drawing:
             raise ValueError(f"{at}.members: the ordered member list is empty")
         return {key: self.cell.net(bit.get("netId"), f"{at}.members[{key}].netId") for key, bit in bits.items()}
 
-    def terminal(self, point, at, member_id):
+    def terminal_nodes(self, point, at, member_id):
         instance_id = text_at(point.get("instanceId"), f"{at}.instanceId")
         if instance_id not in self.cell.instances:
             raise ValueError(f"{at}.instanceId: unknown instance {instance_id!r}")
@@ -240,15 +249,14 @@ class Drawing:
             pins = [node for node in nodes if node["pinName"] == pin]
         if member_id is not None:
             pins = [node for node in pins if (node.get("terminal") or {}).get("memberId") == member_id]
-        if len(pins) != 1:
-            raise ValueError(f"{at}: expected one terminal bit for instance {instance_id!r}, pin {pin!r}, "
-                             f"member {member_id!r}, found {len(pins)}")
-        return pins[0]["netId"]
+        if not pins:
+            raise ValueError(f"{at}: unknown terminal for instance {instance_id!r}, pin {pin!r}, member {member_id!r}")
+        return instance_id, pins
 
-    def endpoint(self, value, at, net_id, lane=None):
+    def endpoint(self, value, at, net_id, lane=None, *, drawn=True):
         point = object_at(value, at)
-        if point.get("sourcePoint") is not None:
-            point_at(point["sourcePoint"], f"{at}.sourcePoint")
+        if drawn or "sourcePoint" not in point or point["sourcePoint"] is not None:
+            point_at(point.get("sourcePoint"), f"{at}.sourcePoint")
         selected = point.get("memberId")
         if selected is not None:
             text_at(selected, f"{at}.memberId")
@@ -257,13 +265,21 @@ class Drawing:
         member = lane if lane is not None else selected
         kind = point.get("kind")
         if kind == "terminal":
-            actual = self.terminal(point, at, member)
+            _, pins = self.terminal_nodes(point, at, member)
+            nets = {node["netId"] for node in pins}
+            if len(nets) != 1:
+                raise ValueError(f"{at}: select one terminal member for pin {point['pinName']!r}, "
+                                 f"which carries Nets {', '.join(sorted(nets))}")
+            actual = next(iter(nets))
         else:
             if kind == "port":
                 key = text_at(point.get("occurrenceId"), f"{at}.occurrenceId")
-                if key not in self.occurrences:
+                if key in self.occurrences:
+                    choices = self.ports[self.occurrences[key]["portId"]]
+                elif key in self.markers:
+                    choices = {None: self.markers[key]["netId"]}
+                else:
                     raise ValueError(f"{at}.occurrenceId: unknown port occurrence {key!r}")
-                choices = self.ports[self.occurrences[key]["portId"]]
             elif kind == "junction":
                 key = text_at(point.get("junctionId"), f"{at}.junctionId")
                 if key not in self.junctions:
@@ -322,7 +338,7 @@ class Drawing:
                 if len(endpoints) < (2 if field == "contacts" else 1):
                     raise ValueError(f"{at}.endpoints: incomplete connection")
                 for offset, point in enumerate(endpoints):
-                    self.endpoint(point, f"{at}.endpoints[{offset}]", net_id)
+                    self.endpoint(point, f"{at}.endpoints[{offset}]", net_id, drawn=field == "contacts")
 
 
 def dependency_order(graph, label):
@@ -348,8 +364,8 @@ def assemble_cells(inputs):
         raise ValueError("Provide at least one EDA Source v3 Cell")
     graph = {key: cell.check_instances(documents) for key, cell in documents.items()}
     for cell in documents.values():
-        drawing = Drawing(cell)
-        drawing.check_routes()
-        drawing.check_connections()
+        cell.drawing = Drawing(cell)
+        cell.drawing.check_routes()
+        cell.drawing.check_connections()
     order = dependency_order(graph, lambda key: documents[key].at)
     return [documents[key] for key in order]

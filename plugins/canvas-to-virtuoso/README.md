@@ -53,9 +53,9 @@ sides of the block. Each mapped master must already exist when import starts.
 ```
 
 Preparation writes `schematic.json` and `preflight.json` in a new directory after
-all Cells pass planning. The adapter reports unsupported internal supply markers
-and unmapped parameters before opening Virtuoso. Native ports use `inout` and keep
-the original direction as metadata.
+all Cells pass planning. The v2 adapter reports unsupported internal supply markers
+and unmapped parameters before opening Virtuoso. Native v2 ports use `inout` and
+keep the original direction as metadata.
 
 A drawn Cell Pin supplies the Virtuoso pin for that name and net. Preparation
 skips loose, duplicate pin annotations. The Bridge labels separate wire
@@ -76,6 +76,11 @@ With a Canvas version that offers EDA Source v3, export each Cell using
 to the same `prepare.py --input` command, including every child called by a Cell
 in the batch. The files can be given in any order. Assembly uses document IDs
 for child calls and formal member IDs for bit connections.
+
+Preparation maps an internal Net marker to a junction on its named Net. Each
+formal pin remains a native pin when it shares a Canvas contact with another
+pin on the same Net. A contact that carries several Nets must identify the
+member for a scalar wire or contact.
 
 Each child call's process-map entry targets the child's Cell in the configured
 output library. Specify the intended symbol view and its expected pin offsets.

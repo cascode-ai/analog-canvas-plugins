@@ -39,6 +39,18 @@ def _signal(names):
     return {"netName": names[0]} if len(names) == 1 else {"netNames": names}
 
 
+def _terminal_key(node):
+    terminal = node.get("terminal")
+    return ("terminal", terminal["id"]) if terminal else ("pin", node["pinName"])
+
+
+def _claim_id(identity, reserved):
+    while identity in reserved:
+        identity += "#"
+    reserved.add(identity)
+    return identity
+
+
 def _node(source_nodes, target_pin, names, at):
     first = source_nodes[0]
     if any(node["sourcePinName"] != first["sourcePinName"] or node["sourcePoint"] != first["sourcePoint"]
@@ -54,24 +66,32 @@ def _nodes(instance, documents, names, at):
     if target.get("kind") == "cell":
         child = documents[target["documentId"]]
         by_member = {(node["terminal"]["id"], node["terminal"]["memberId"]): node for node in source_nodes}
-        return [_node([by_member[(port["id"], member["id"])] for member in port["members"]],
-                      port["name"], names, at)
-                for port in child.ports.values()]
-    grouped = {}
-    for node in source_nodes:
-        terminal = node.get("terminal")
-        key = ("terminal", terminal["id"]) if terminal else ("pin", node["pinName"])
-        target_pin = terminal["name"] if terminal else node["pinName"]
-        if key not in grouped:
-            grouped[key] = target_pin, []
-        name, members = grouped[key]
-        if name != target_pin:
-            raise ValueError(f"{at}: terminal {key[1]!r} has conflicting target names")
-        if members and (not terminal or any(member["terminal"]["memberId"] == terminal["memberId"]
-                                            for member in members)):
-            raise ValueError(f"{at}: repeated node for target pin {target_pin!r}")
-        members.append(node)
-    return [_node(members, target_pin, names, at) for target_pin, members in grouped.values()]
+        grouped = {("terminal", port_id): (port["name"], [by_member[(port_id, member["id"])]
+                                                          for member in port["members"]])
+                   for port_id, port in child.ports.items()}
+    else:
+        grouped = {}
+        for node in source_nodes:
+            terminal = node.get("terminal")
+            key = _terminal_key(node)
+            target_pin = terminal["name"] if terminal else node["pinName"]
+            name, members = grouped.setdefault(key, (target_pin, []))
+            if name != target_pin:
+                raise ValueError(f"{at}: terminal {key[1]!r} has conflicting target names")
+            if members and (not terminal or any(member["terminal"]["memberId"] == terminal["memberId"]
+                                                for member in members)):
+                raise ValueError(f"{at}: repeated node for target pin {target_pin!r}")
+            members.append(node)
+    nodes = {key: _node(members, target_pin, names, at) for key, (target_pin, members) in grouped.items()}
+    reserved = {node["sourcePinName"] for node in nodes.values()}
+    seen = set()
+    for node in nodes.values():
+        pin = node["sourcePinName"]
+        if pin in seen:
+            # Bridge addresses one physical pin per anchor. The wire member still selects the formal node.
+            node["sourcePinName"] = _claim_id(node["pinName"], reserved)
+        seen.add(pin)
+    return nodes
 
 
 def read_bindings(inputs):
@@ -126,20 +146,7 @@ def _instance_groups(cell, bindings):
     return groups
 
 
-def _endpoint(endpoint, ports):
-    kind = endpoint["kind"]
-    if kind == "bend":
-        return deepcopy(endpoint)
-    result = {key: value for key, value in endpoint.items() if key not in ("memberId", "occurrenceId")}
-    if kind == "terminal":
-        result["kind"] = "instance"
-    elif kind == "port":
-        identity = endpoint["occurrenceId"]
-        result.update(instanceId=identity, pinName=ports[identity]["name"])
-    return result
-
-
-def _drawing(cell, ports, names):
+def _drawing(cell, ports, names, terminals):
     drawing = cell.geometry
     port_by_id = {port["id"]: port for port in ports}
     occurrences = {}
@@ -160,11 +167,49 @@ def _drawing(cell, ports, names):
         junction = signal(row)
         junction["sourcePosition"] = junction.pop("sourcePoint")
         junctions.append(junction)
-    routes = [{**signal(row), "start": _endpoint(row["start"], occurrences),
-               "steps": [_endpoint(point, occurrences) for point in row["steps"]]}
-              for row in drawing["routes"]]
-    contacts = [{**signal(row), "endpoints": [_endpoint(point, occurrences) for point in row["endpoints"]]}
-                for row in drawing["contacts"]]
+    markers = {}
+    ids = set(cell.drawing.junctions)
+    for identity, marker in cell.drawing.markers.items():
+        markers[identity] = _claim_id(f"marker:{identity}", ids)
+        junctions.append({"id": markers[identity], "sourcePosition": marker["sourcePoint"],
+                          "netName": names[marker["netId"]]})
+
+    def endpoint(point, at, members=()):
+        kind = point["kind"]
+        if kind == "bend":
+            return deepcopy(point)
+        result = {key: value for key, value in point.items() if key not in ("memberId", "occurrenceId")}
+        if kind == "terminal":
+            anchors = []
+            for member in members or (point.get("memberId"),):
+                instance, nodes = cell.drawing.terminal_nodes(point, at, member)
+                anchors.append({terminals[instance][_terminal_key(node)]["sourcePinName"] for node in nodes})
+            shared = set.intersection(*anchors)
+            if not shared:
+                raise ValueError(f"{at}: aggregate lanes cannot land on one native pin")
+            preferred = point["pinName"]
+            result.update(kind="instance", pinName=preferred if preferred in shared else min(shared))
+        elif kind == "port":
+            identity = point["occurrenceId"]
+            if identity in markers:
+                result.update(kind="junction", junctionId=markers[identity])
+            else:
+                result.update(instanceId=identity, pinName=occurrences[identity]["name"])
+        return result
+
+    routes = []
+    for row in drawing["routes"]:
+        at = f"{cell.drawing.at}.routes[{row['id']}]"
+        lanes = row.get("members", ())
+        start = endpoint(row["start"], f"{at}.start", tuple(lane["startMemberId"] for lane in lanes))
+        end_members = tuple(lane["endMemberId"] for lane in lanes)
+        steps = [endpoint(point, f"{at}.steps[{index}]", end_members) for index, point in enumerate(row["steps"])]
+        routes.append({**signal(row), "start": start, "steps": steps})
+    contacts = []
+    for row in drawing["contacts"]:
+        at = f"{cell.drawing.at}.contacts[{row['id']}]"
+        contacts.append({**signal(row), "endpoints": [endpoint(point, f"{at}.endpoints[{index}]")
+                         for index, point in enumerate(row["endpoints"])]})
     result = {**drawing, "portOccurrences": list(occurrences.values()), "junctions": junctions,
               "routes": routes, "contacts": contacts}
     # Unrouted groups describe declared connectivity. The Bridge binds the nodes
@@ -208,10 +253,12 @@ def translate(cells, bindings):
                           **_signal([names[member["netId"]] for member in port["members"]])})
         cell_bindings = bindings.get(cell.document_id, {})
         references = _scalar_references(cell, cell_bindings)
+        terminals = {identity: _nodes(item, documents, names, f"{cell.at}.instances[{identity}]")
+                     for identity, item in cell.instances.items()}
         instances = [{**deepcopy(item), "reference": references.get(item["reference"], item["reference"]),
-                      "nodes": _nodes(item, documents, names, f"{cell.at}.instances[{identity}]")}
+                      "nodes": list(terminals[identity].values())}
                      for identity, item in cell.instances.items()]
-        geometry = _drawing(cell, ports, names)
+        geometry = _drawing(cell, ports, names, terminals)
         for field in ("localBulkLabels", "localBulkShorts"):
             for row in geometry.get(field, []):
                 row["reference"] = references.get(row["reference"], row["reference"])
