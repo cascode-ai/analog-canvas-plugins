@@ -53,9 +53,9 @@ sides of the block. Each mapped master must already exist when import starts.
 ```
 
 Preparation writes `schematic.json` and `preflight.json` in a new directory after
-all Cells pass planning. The adapter reports unsupported internal supply markers
-and unmapped parameters before opening Virtuoso. Native ports use `inout` and keep
-the original direction as metadata.
+all Cells pass planning. The v2 adapter reports unsupported internal supply markers
+and unmapped parameters before opening Virtuoso. Native v2 ports use `inout` and
+keep the original direction as metadata.
 
 A drawn Cell Pin supplies the Virtuoso pin for that name and net. Preparation
 skips loose, duplicate pin annotations. The Bridge labels separate wire
@@ -69,7 +69,45 @@ at a time with overwrite disabled.
 It stops on the first failure. Inspect `import-journal.jsonl`, `import-result.json`
 and the target library before a retry. Each attempt requires a fresh results directory.
 
+### EDA Source v3
+
+With a Canvas version that offers EDA Source v3, export each Cell using
+`artifact: "eda-source-v3"` or the v3 option in the editor. Pass the v3 JSON files
+to the same `prepare.py --input` command, including every child called by a Cell
+in the batch. The files can be given in any order. Assembly uses document IDs
+for child calls and formal member IDs for bit connections.
+
+Preparation maps an internal Net marker to a junction on its named Net. Each
+formal pin remains a native pin when it shares a Canvas contact with another
+pin on the same Net. A contact that carries several Nets must identify the
+member for a scalar wire or contact.
+
+Each child call's process-map entry targets the child's Cell in the configured
+output library. Specify the intended symbol view and its expected pin offsets.
+Native import saves and verifies each child, generates its symbol with overwrite
+disabled, and checks the live formal pin offsets before importing its callers.
+If a selected Cell depends on a child outside the selection, its symbol must
+already exist with those offsets.
+
+To preserve existing symbol geometry during an OA round trip, put the child
+symbol views in the target library and set `existingChildSymbols: true`
+on the selected process. The adapter checks those live symbols against the
+process map before importing their callers. Child schematics still import
+and verify in dependency order.
+
+To preserve measured, stored OA properties on scalar instances, set
+`sourceInstanceProperties` on the selected process using the source document
+and instance IDs. [Bridge process-map contract](https://github.com/chenzc24/virtuoso-bridge-lite/blob/d9852b756c2d1e058c921493418faffe3241f701/skills/virtuoso/references/schematic-manifest-import.md)
+
+For a collapsed array, preparation preserves the order of the exported member
+IDs. When those instances have scalar references in Canvas, pass the
+`reverse-bindings.json` created by Virtuoso to Canvas for the same Project using
+`prepare.py --reverse-bindings FILE`. This restores the original native member
+names. A matching evidence row also restores an ungrouped instance's native
+reference. You can repeat the option for separate reports. Preflight checks the
+array range, bit connections, and process map before native import.
+
 The adapter and workflow derive from Analog Canvas, © 2026 Zengchun Chen and Zhishuai
 Zhang, and are licensed under [AGPL-3.0-only](LICENSE). The bundled
-[Virtuoso Bridge revision](https://github.com/chenzc24/virtuoso-bridge-lite/tree/db9eede3055d72b5fc7f83c829645fbca8ee5777)
+[Virtuoso Bridge revision](https://github.com/chenzc24/virtuoso-bridge-lite/tree/d9852b756c2d1e058c921493418faffe3241f701)
 retains its MIT license in the wheel.

@@ -1,0 +1,31 @@
+{
+  "parentDocumentId": "parent",
+  "childDocumentId": "child",
+  "callId": "child-call",
+  "lanes": [
+    {
+      "parent": {
+        "id": "parent-bit-1",
+        "name": "A<1>",
+        "netId": "parent-net-1"
+      },
+      "child": {
+        "id": "child-bit-0",
+        "name": "B<0>",
+        "netId": "child-net-0"
+      }
+    },
+    {
+      "parent": {
+        "id": "parent-bit-0",
+        "name": "A<0>",
+        "netId": "parent-net-0"
+      },
+      "child": {
+        "id": "child-bit-1",
+        "name": "B<1>",
+        "netId": "child-net-1"
+      }
+    }
+  ]
+}
