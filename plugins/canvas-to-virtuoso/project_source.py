@@ -23,9 +23,10 @@ def _netlist(part, at):
     return object_at(part.get("netlist", {}), f"{at}.netlist")
 
 
-def _authored_parameters(part, at):
-    # The compact Project stores these at the occurrence. Older Project
-    # encodings kept the same authored values in the instance netlist.
+def _authored_parameters(part, defaults, at):
+    # Project compaction shares identical parameter objects between occurrences.
+    # A local object replaces the entire shared value, including when empty.
+    part = {**defaults.get(part.get("type"), {}), **part}
     params = object_at(part.get("parameters", _netlist(part, at).get("parameters", {})), f"{at}.parameters")
     result = {}
     for name, value in params.items():
@@ -162,7 +163,7 @@ def load_project(path, mcp):
             for identity, item in projected.items():
                 here = f"{at}.instances[{identity}]"
                 if item["deviceClass"] == "mos":
-                    item["sourceParameters"] = _authored_parameters(parts[identity], here)
+                    item["sourceParameters"] = _authored_parameters(parts[identity], defaults, here)
                     item["persistMappedParameters"] = bool(item["sourceParameters"])
                 parameters = object_at(item.get("sourceParameters"), f"{here}.sourceParameters")
                 item["sourceParameters"] = _cdf_parameters(parameters, here)

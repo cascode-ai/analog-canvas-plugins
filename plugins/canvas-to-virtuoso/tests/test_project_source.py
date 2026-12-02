@@ -125,6 +125,19 @@ class ProjectSourceTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "target master for stored Project properties changed"):
                     Virtuoso(bundle / "schematic.json", cfg, "fixture", client=Mock())
 
+    def test_compact_shared_mos_parameters_and_per_instance_replacements(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            design = make_project({"first": {}, "second": {}, "cleared": {}, "override": {"nf": "2"}})
+            design["defaults"] = {"instancesByType": {"nmos": {"parameters": {"W": "8u", "L": "1u"}}}}
+            for instance in design["documents"][0]["instances"][:2]:
+                del instance["parameters"]
+            result = run_prepare(root, design, mapping())
+            self.assertEqual(result.returncode, 0, result.stderr)
+            rows = json.loads((root / "bundle/schematic.json").read_text())["circuits"][0]["instances"]
+            shared = {"w": "8E-6", "l": "1E-6"}
+            self.assertEqual([row["sourceParameters"] for row in rows], [shared, shared, {}, {"nf": "2"}])
+
     def test_project_mos_driver_names_ignore_source_case_and_preserve_cdf_case(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
