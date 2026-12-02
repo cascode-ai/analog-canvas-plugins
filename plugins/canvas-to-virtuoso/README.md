@@ -139,7 +139,8 @@ any embedded Virtuoso occurrence evidence before using it.
 ```
 
 Use each MOS master's `parameterMap` to map Canvas parameter names to the
-verified target CDF driver fields. Leave `parameterOverrides` empty for those
+verified target CDF driver fields. Project MOS input names match map keys
+case-insensitively. Target CDF field names keep their exact spelling. Leave `parameterOverrides` empty for those
 masters. A field present on the Project instance is written even when its
 value equals the master default. Clearing a field returns it to the target PDK
 default. `preflight.json` lists the planned driver writes for each MOS.

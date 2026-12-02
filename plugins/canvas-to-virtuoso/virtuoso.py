@@ -153,10 +153,18 @@ def attach_project_properties(manifest, originals, mapping, process):
     devices = process_devices(mapping, process)
     for circuit in manifest["circuits"]:
         for item in circuit["instances"]:
+            at = f"{circuit['cellName']}/{item['reference']}"
+            device = devices[device_key(item)]
+            if item["deviceClass"] == "mos":
+                mapping_names = device.get("parameterMap", {})
+                keys = {name.casefold(): name for name in mapping_names}
+                if len(keys) != len(mapping_names):
+                    raise ValueError(f"{at}: ambiguous case-insensitive MOS parameterMap")
+                item["sourceParameters"] = {
+                    keys.get(name.casefold(), name): value for name, value in item["sourceParameters"].items()
+                }
             original = originals.get((circuit["sourceDocumentId"], item["id"]))
             if original is not None:
-                at = f"{circuit['cellName']}/{item['reference']}"
-                device = devices[device_key(item)]
                 properties = stored_properties(original, device, item, at)
                 if properties:
                     item["projectStoredProperties"] = properties
