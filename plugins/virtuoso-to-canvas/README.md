@@ -69,7 +69,7 @@ without network access.
    `/tools/virtuoso-to-canvas` directory.
 
    ```sh
-   unzip virtuoso-to-canvas-0.2.0.zip -d /tools
+   unzip virtuoso-to-canvas-0.2.1.zip -d /tools
    ```
 
 3. Check the runtimes. The converter needs Node.js 24 or newer and Python 3.9 or
