@@ -8,6 +8,7 @@ from pathlib import Path
 
 from bridge_v3 import BRIDGE_SCHEMA_V2, hierarchy, translate
 from common import number, same_number
+from project_source import PROJECT_POLICY, stored_properties, target_master
 
 SOURCE_SCHEMA = "analog-canvas-eda-source-v2"
 
@@ -92,7 +93,7 @@ def adapt_instance(item, cell_name):
     if unit not in ("m", "um"):
         raise ValueError("MOS needs an explicit sourceLengthUnit")
     item["originalSourceParameters"] = dict(item["sourceParameters"])
-    for name in ("w", "l"):
+    for name in item["sourceParameters"].keys() & {"w", "l"}:
         value = number(item["sourceParameters"][name], unit, "length")
         if not value.is_finite() or value <= 0:
             raise ValueError("MOS dimensions must be positive finite literals")
@@ -144,6 +145,57 @@ def prepare_v3_manifest(cells, bindings):
             except (KeyError, ValueError) as error:
                 raise ValueError(f"{source.at}.instances[{item['id']}]: {error}") from error
     return bridge_api().load_schematic_manifest(manifest)
+
+
+def attach_project_properties(manifest, originals, mapping, process):
+    """Carry stored per-occurrence exceptions inside the prepared manifest."""
+    manifest["parameterPolicy"] = PROJECT_POLICY
+    devices = process_devices(mapping, process)
+    for circuit in manifest["circuits"]:
+        for item in circuit["instances"]:
+            at = f"{circuit['cellName']}/{item['reference']}"
+            device = devices[device_key(item)]
+            if item["deviceClass"] == "mos":
+                mapping_names = device.get("parameterMap", {})
+                keys = {name.casefold(): name for name in mapping_names}
+                if len(keys) != len(mapping_names):
+                    raise ValueError(f"{at}: ambiguous case-insensitive MOS parameterMap")
+                item["sourceParameters"] = {
+                    keys.get(name.casefold(), name): value for name, value in item["sourceParameters"].items()
+                }
+            original = originals.get((circuit["sourceDocumentId"], item["id"]))
+            if original is not None:
+                properties = stored_properties(original, device, item, at)
+                if properties:
+                    item["projectStoredProperties"] = properties
+                    item["projectPropertyMaster"] = target_master(device)
+
+
+def project_process_map(manifest, process_map, process):
+    if manifest.get("parameterPolicy") != PROJECT_POLICY:
+        return process_map
+    config = process_map["processes"][process]
+    if config.get("sourceInstanceProperties"):
+        raise ValueError("Project import takes stored instance properties from its verified Project manifest")
+    devices = process_devices(process_map, process)
+    properties = {}
+    for circuit in manifest["circuits"]:
+        rows = {}
+        for item in circuit["instances"]:
+            at = f"{circuit['cellName']}/{item['reference']}"
+            device = devices.get(device_key(item))
+            if item["deviceClass"] == "mos" and device and device.get("parameterOverrides"):
+                raise ValueError(f"{at}: use the PDK master defaults and the Project's MOS parameters. "
+                                 "Remove parameterOverrides for this master.")
+            if row := item.get("projectStoredProperties"):
+                if not device or target_master(device) != item.get("projectPropertyMaster"):
+                    raise ValueError(f"{at}: the target master for stored Project properties changed. Prepare the Project again.")
+                rows[item["id"]] = row
+        if rows:
+            properties[circuit["sourceDocumentId"]] = rows
+    return {**process_map, "processes": {**process_map["processes"], process: {
+        **config, "sourceInstanceProperties": properties,
+    }}}
 
 
 def plan_circuit(source, process_map, process):
@@ -217,6 +269,7 @@ class Virtuoso:
         self.process_map = self.api.load_process_map(process_map)
         if process not in self.process_map["processes"]:
             raise ValueError("Unknown process: " + process)
+        self.process_map = project_process_map(self.manifest, self.process_map, process)
         self.process = process
         self.library = self.process_map["processes"][process]["outputLibrary"]
         self.native_connectivity = self.manifest["schema"] == BRIDGE_SCHEMA_V2

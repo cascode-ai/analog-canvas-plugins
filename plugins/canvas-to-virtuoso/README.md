@@ -89,15 +89,35 @@ disabled, and checks the live formal pin offsets before importing its callers.
 If a selected Cell depends on a child outside the selection, its symbol must
 already exist with those offsets.
 
-To preserve existing symbol geometry during an OA round trip, put the child
-symbol views in the target library and set `existingChildSymbols: true`
-on the selected process. The adapter checks those live symbols against the
-process map before importing their callers. Child schematics still import
-and verify in dependency order.
+For a Project with embedded custom child symbols, generate their artwork, pins
+and simulator terminal order in a fresh target library before importing the
+schematics. Local Project export requires Node and the MCP's matching headless
+bundle. Set `ANALOG_CANVAS_HEADLESS` to the absolute path of that bundle for
+both Project commands. Use the grid and source-to-grid scale from your geometry mapping:
+
+```sh
+.venv/bin/python build_project_symbols.py design.icproj.json --canvas-mcp /path/to/package/bin/analog-canvas-mcp.mjs --library MY_TARGET --grid-unit 0.0625 --source-scale-in-grid-units 1 --out symbols
+```
+
+The command writes `create-project-symbols.il` and `read-project-symbols.il`.
+Load the first in Virtuoso with the target library writable. It checks that
+all child Cell names are unused before creating any of them. In a fresh
+Virtuoso process, load the second and retain the CIW transcript. Repeat the
+command with `--plan-only --readback-log path/to/CDS.log` to write
+`symbols/child-pin-offsets.json`. Put these measured offsets in each child
+entry of the process map, set its library to `MY_TARGET`, and set
+`existingChildSymbols: true` on the process. Then run the Project prepare
+and batch import commands below. The same option also accepts pre-existing
+symbols with the expected offsets.
+
+The compiler supports line and polygon artwork, scalar and ordered bus pins,
+and child interfaces without formal parameters. It reports unsupported shapes.
+For an already exported Project, pass `--eda child.v3.json parent.v3.json`
+with the matching Cell projections in place of `--canvas-mcp`.
 
 To preserve measured, stored OA properties on scalar instances, set
 `sourceInstanceProperties` on the selected process using the source document
-and instance IDs. [Bridge process-map contract](https://github.com/chenzc24/virtuoso-bridge-lite/blob/d9852b756c2d1e058c921493418faffe3241f701/skills/virtuoso/references/schematic-manifest-import.md)
+and instance IDs. [Bridge process-map contract](https://github.com/chenzc24/virtuoso-bridge-lite/blob/1ed2852fb91113d1833c91219732490e041c0976/skills/virtuoso/references/schematic-manifest-import.md)
 
 For a collapsed array, preparation preserves the order of the exported member
 IDs. When those instances have scalar references in Canvas, pass the
@@ -107,7 +127,39 @@ names. A matching evidence row also restores an ungrouped instance's native
 reference. You can repeat the option for separate reports. Preflight checks the
 array range, bit connections, and process map before native import.
 
+### Prepare an editable Project
+
+Use the Canvas MCP entry point from a package that supports EDA Source v3.
+This command exports every Cell from the same copy of the Project and checks
+any embedded Virtuoso occurrence evidence before using it.
+
+```sh
+.venv/bin/python prepare.py --project design.icproj.json --canvas-mcp /path/to/package/bin/analog-canvas-mcp.mjs --process-map process-map.json --process my_pdk --output bundle
+.venv/bin/python import_batch.py --input bundle/schematic.json --process-map process-map.json --process my_pdk --env /secure/bridge.env --profile lab_a --output import-results
+```
+
+Use each MOS master's `parameterMap` to map Canvas parameter names to the
+verified target CDF driver fields. Project MOS input names match map keys
+case-insensitively. Target CDF field names keep their exact spelling. Leave `parameterOverrides` empty for those
+masters. A field present on the Project instance is written even when its
+value equals the master default. Clearing a field returns it to the target PDK
+default. `preflight.json` lists the planned driver writes for each MOS.
+
+Canvas parameter expressions are written to CDF without the enclosing SPICE
+braces. The expression itself comes from the current Project.
+
+The Project's embedded evidence can restore saved instance exceptions. For
+an unchanged native master, its `storedCdfParameters` list may name stored CDF
+strings to copy after callbacks. Entries covered by `parameterMap` take their
+values from the current Project. Use `storedCdfParameterDrivers` on that master
+to associate a saved CDF alias with its driver, for example `{"multi": "simM"}`.
+The alias is eligible when the current Project value matches the captured
+stored driver or when both leave that driver unset. Editing or clearing the
+driver lets the target CDF produce the alias. Use the same process map for prepare
+and import. Create child symbols from the current Project or use the automatic
+symbol generation described above.
+
 The adapter and workflow derive from Analog Canvas, © 2026 Zengchun Chen and Zhishuai
 Zhang, and are licensed under [AGPL-3.0-only](LICENSE). The bundled
-[Virtuoso Bridge revision](https://github.com/chenzc24/virtuoso-bridge-lite/tree/d9852b756c2d1e058c921493418faffe3241f701)
+[Virtuoso Bridge revision](https://github.com/chenzc24/virtuoso-bridge-lite/tree/1ed2852fb91113d1833c91219732490e041c0976)
 retains its MIT license in the wheel.

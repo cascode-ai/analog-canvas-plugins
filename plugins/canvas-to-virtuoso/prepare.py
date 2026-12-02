@@ -6,8 +6,10 @@ from pathlib import Path
 from bridge_v3 import BRIDGE_SCHEMA_V2, read_bindings
 from common import read_json, write_json
 from eda_source_v3 import SOURCE_SCHEMA_V3, assemble_cells
-from virtuoso import (SOURCE_SCHEMA, bridge_api, child_symbols, plan_circuit,
-                      prepare_manifest, prepare_v3_manifest, unmapped_devices)
+from project_source import load_project
+from virtuoso import (SOURCE_SCHEMA, attach_project_properties, bridge_api, child_symbols,
+                      device_key, plan_circuit, prepare_manifest, prepare_v3_manifest, process_devices,
+                      project_process_map, unmapped_devices)
 
 
 def load_projection(path):
@@ -50,8 +52,11 @@ def combine(paths, binding_paths):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", required=True, type=Path, action="append",
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--input", type=Path, action="append",
                         help="Canvas eda-source v2 or v3 JSON. Repeat for several Cells.")
+    inputs.add_argument("--project", type=Path, help="Canvas Project with the authored instance parameters")
+    parser.add_argument("--canvas-mcp", type=Path, help="Path to the Canvas MCP entry point for Project export")
     parser.add_argument("--reverse-bindings", default=[], type=Path, action="append",
                         help="Reverse-bindings JSON with native member names for v3 arrays. Repeat as needed.")
     parser.add_argument("--process-map", required=True, type=Path)
@@ -59,9 +64,18 @@ def main(argv=None):
     parser.add_argument("--output", required=True, type=Path, help="New bundle directory")
     args = parser.parse_args(argv)
 
+    if args.project and (args.canvas_mcp is None or args.reverse_bindings):
+        parser.error("--project requires --canvas-mcp and uses bindings embedded in the Project")
+    if args.canvas_mcp and not args.project:
+        parser.error("--canvas-mcp requires --project")
+
     try:
-        manifest = combine(args.input, args.reverse_bindings)
         mapping = bridge_api().load_process_map(args.process_map)
+        if args.project:
+            cells, bindings, originals = load_project(args.project, args.canvas_mcp.resolve())
+            manifest = prepare_v3_manifest(cells, bindings)
+        else:
+            manifest = combine(args.input, args.reverse_bindings)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     if args.process not in mapping["processes"]:
@@ -72,20 +86,31 @@ def main(argv=None):
     if unmapped:
         parser.error("; ".join(unmapped))
 
-    if manifest["schema"] == BRIDGE_SCHEMA_V2:
-        try:
+    try:
+        if args.project:
+            attach_project_properties(manifest, originals, mapping, args.process)
+            mapping = project_process_map(manifest, mapping, args.process)
+        if manifest["schema"] == BRIDGE_SCHEMA_V2:
             child_symbols(manifest["circuits"], mapping, args.process)
-        except ValueError as error:
-            parser.error(str(error))
+    except ValueError as error:
+        parser.error(str(error))
 
+    devices = process_devices(mapping, args.process)
     rows = []
     for circuit in manifest["circuits"]:
         try:
             prepared, layout = plan_circuit(circuit, mapping, args.process)
         except ValueError as error:
             parser.error(f"{circuit['cellName']}: {error}")
-        rows.append({"cellName": circuit["cellName"], "devices": len(prepared["instances"]),
-                     "geometryAudit": layout["geometryAudit"]})
+        row = {"cellName": circuit["cellName"], "devices": len(prepared["instances"]),
+               "geometryAudit": layout["geometryAudit"]}
+        if args.project:
+            row["mosParameterWrites"] = [
+                {"instanceId": item["id"], "reference": item["reference"],
+                 "drivers": {name: devices[device_key(item)]["parameterMap"][name] for name in item["sourceParameters"]}}
+                for item in prepared["instances"] if item["deviceClass"] == "mos"
+            ]
+        rows.append(row)
 
     args.output.mkdir(parents=True, exist_ok=False)
     write_json(args.output / "schematic.json", manifest)

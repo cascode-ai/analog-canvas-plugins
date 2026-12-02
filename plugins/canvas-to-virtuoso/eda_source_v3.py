@@ -88,14 +88,18 @@ class Cell:
         for port_id, port in self.ports.items():
             at = f"{self.at}.ports[{port_id}]"
             text_at(port.get("name"), f"{at}.name")
-            for field in ("sourceDirection", "direction"):
-                if port.get(field) not in ("input", "output", "inout", "passive"):
-                    raise ValueError(f"{at}.{field}: expected a port direction")
+            directions = ("input", "output", "inout", "passive")
+            if port.get("direction") not in directions:
+                raise ValueError(f"{at}.direction: expected a port direction")
+            if port.get("sourceDirection") not in (*directions, "generated-supply"):
+                raise ValueError(f"{at}.sourceDirection: expected a port direction or generated supply")
             members = keyed(port.get("members"), "id", f"{at}.members")
             if not members:
                 raise ValueError(f"{at}.members: a port needs at least one member")
             if len(members) == 1 and port_id not in members:
                 raise ValueError(f"{at}.members: a scalar member must use its port ID")
+            if port["sourceDirection"] == "generated-supply" and (port["direction"] != "inout" or len(members) != 1):
+                raise ValueError(f"{at}: a generated supply must be a scalar inout port")
             for member_id, member in members.items():
                 text_at(member.get("name"), f"{at}.members[{member_id}].name")
                 self.net(member.get("netId"), f"{at}.members[{member_id}].netId")
