@@ -494,46 +494,37 @@ procedure(VCUIEditParameters()
     when(VCUIBuildParameterEditor() hiDisplayForm(VCUIParamEditor))
 )
 
-procedure(VCUIRuleObject()
-    let((target pins omitted)
+procedure(VCUIEditedRule()
+    let((target targetPins pins omitted previousOmitted fields)
         target = VCUISelectedTarget()
-        cond(
-            (target == "generic-box" nil)
-            (target == "omit" VCObject(list(list("omit" t))))
-            (t
-                pins = nil
-                omitted = nil
-                foreach(row VCUIEditPinRows
-                    if(cadr(row) == "Ignore" then
-                        omitted = cons(car(row) omitted)
-                    else
-                        pins = cons(list(car(row) cadr(row)) pins)))
-                VCObject(list(
-                    list("symbol" target)
-                    list("pins" VCObject(reverse(pins)))
-                    list("parameters" VCObject(VCUIEditParamRows))
-                    list("omitPins" VCArray(reverse(omitted)))))))
-    )
-)
-
-procedure(VCUIAcceptMapping(version device mode file)
-    let((target pins omitted newRule rules rows i ignored sessionRules)
-        unless(version == 1 && device == VCUIEditDevice && member(mode list("session" "personal")) &&
-            (mode == "session" || file != "")
-            error("Unexpected mapping response: %L %L %L %L" version device mode file))
-        target = VCUISelectedTarget()
-        pins = nil
-        omitted = nil
-        ignored = 0
+        targetPins = VCUITargetPins(target)
         foreach(row VCUIEditPinRows
             if(cadr(row) == "Ignore" then
                 omitted = cons(car(row) omitted)
-                ignored = ignored + 1
             else
-                when(VCUITargetPins(target)
-                    pins = cons(list(car(row) cadr(row)) pins))))
-        newRule = list(device VCUIEditSourcePins VCUIEditSourceParams target
-            reverse(pins) reverse(omitted) VCUIEditParamRows)
+                when(targetPins pins = cons(row pins))))
+        omitted = reverse(omitted)
+        when(target == nth(3 VCUIEditRule)
+            fields = nth(7 VCUIEditRule)
+            previousOmitted = nth(5 VCUIEditRule)
+            omitted = append(setof(pin previousOmitted member(pin omitted))
+                setof(pin omitted null(member(pin previousOmitted)))))
+        list(VCUIEditDevice VCUIEditSourcePins VCUIEditSourceParams target
+            reverse(pins) omitted VCUIEditParamRows fields))
+)
+
+procedure(VCUIRuleObject()
+    VCUIStoredRuleObject(VCUIEditedRule())
+)
+
+procedure(VCUIAcceptMapping(version device mode file)
+    let((target newRule rules rows i ignored sessionRules)
+        unless(version == 1 && device == VCUIEditDevice && member(mode list("session" "personal")) &&
+            (mode == "session" || file != "")
+            error("Unexpected mapping response: %L %L %L %L" version device mode file))
+        newRule = VCUIEditedRule()
+        target = nth(3 newRule)
+        ignored = length(nth(5 newRule))
         rules = nil
         foreach(rule VCUIRules
             rules = cons(if(car(rule) == device then newRule else rule) rules))
@@ -785,16 +776,18 @@ procedure(VCUIEditMapping()
 )
 
 procedure(VCUIStoredRuleObject(rule)
-    let((target)
+    let((target fields)
         target = nth(3 rule)
+        fields = nth(7 rule)
         cond(
-            (target == "generic-box" nil)
+            (target == "generic-box" when(fields VCObject(fields)))
             (target == "omit" VCObject(list(list("omit" t))))
-            (t VCObject(list(
-                list("symbol" target)
-                list("pins" VCObject(nth(4 rule)))
-                list("parameters" VCObject(nth(6 rule)))
-                list("omitPins" VCArray(nth(5 rule)))))))
+            (t
+                unless(fields fields = list(list("symbol" target)))
+                VCObject(append(fields list(
+                    list("pins" VCObject(nth(4 rule)))
+                    list("parameters" VCObject(nth(6 rule)))
+                    list("omitPins" VCArray(nth(5 rule))))))))
     )
 )
 
