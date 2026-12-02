@@ -191,6 +191,23 @@ class EdaSourceV3Test(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not match the exported group"):
             translate(assemble(self.parent, self.child), read_bindings([("bindings.json", evidence)]))
 
+    def test_reverse_binding_restores_matching_scalar_oa_reference(self):
+        instance = self.parent["circuits"][0]["instances"][0]
+        evidence = {"format": "virtuoso-reverse-bindings-v1", "documents": [{
+            "documentId": "parent", "resolved": [
+                {"instanceId": instance["id"], "sourceInstanceId": "source-id", "memberName": "I17",
+                 "current": {"reference": instance["reference"], "groupId": None}}
+            ],
+        }]}
+        bindings = read_bindings([("bindings.json", evidence)])
+        result = translate(assemble(self.parent, self.child), bindings)
+        restored = next(c for c in result["circuits"] if c["sourceDocumentId"] == "parent")
+        self.assertEqual(restored["instances"][0]["reference"], "I17")
+        self.assertNotEqual(instance["reference"], "I17")
+        evidence["documents"][0]["resolved"][0]["current"]["reference"] = "stale"
+        with self.assertRaisesRegex(ValueError, "does not match the exported scalar occurrence"):
+            translate(assemble(self.parent, self.child), read_bindings([("bindings.json", evidence)]))
+
     def test_symbol_is_generated_and_audited_before_the_parent_is_saved(self):
         manifest = prepare_v3_manifest(assemble(self.parent, self.child), {})
         manifest["circuits"].reverse()

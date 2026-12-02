@@ -176,6 +176,24 @@ def _drawing(cell, ports, names):
     return result
 
 
+
+def _scalar_references(cell, bindings):
+    """Use the recorded OA names for still-matching, ungrouped occurrences."""
+    grouped = {identity for group in cell.groups.values() for identity in group["memberIds"]}
+    references = {}
+    for identity, item in cell.instances.items():
+        if identity in grouped or identity not in bindings:
+            continue
+        row = bindings[identity]
+        at = f"{cell.at}.instances[{identity}]: reverse binding"
+        current = object_at(row.get("current"), at)
+        if current.get("reference") != item["reference"] or current.get("groupId") is not None:
+            raise ValueError(f"{at} does not match the exported scalar occurrence")
+        text_at(row.get("sourceInstanceId"), f"{at}.sourceInstanceId")
+        references[item["reference"]] = text_at(row.get("memberName"), f"{at}.memberName")
+    return references
+
+
 def translate(cells, bindings):
     """Return the native manifest, retaining document identity for symbol planning."""
     documents = {cell.document_id: cell for cell in cells}
@@ -188,11 +206,18 @@ def translate(cells, bindings):
             ports.append({**{key: value for key, value in port.items() if key not in ("members", "direction")},
                           "direction": "inout" if direction == "passive" else direction,
                           **_signal([names[member["netId"]] for member in port["members"]])})
-        instances = [{**deepcopy(item), "nodes": _nodes(item, documents, names, f"{cell.at}.instances[{identity}]")}
+        cell_bindings = bindings.get(cell.document_id, {})
+        references = _scalar_references(cell, cell_bindings)
+        instances = [{**deepcopy(item), "reference": references.get(item["reference"], item["reference"]),
+                      "nodes": _nodes(item, documents, names, f"{cell.at}.instances[{identity}]")}
                      for identity, item in cell.instances.items()]
+        geometry = _drawing(cell, ports, names)
+        for field in ("localBulkLabels", "localBulkShorts"):
+            for row in geometry.get(field, []):
+                row["reference"] = references.get(row["reference"], row["reference"])
         result = {**cell.raw, "nativeConnectivity": True, "nets": list(names.values()), "netAliases": aliases,
-                  "ports": ports, "instances": instances, "sourceGeometry": _drawing(cell, ports, names),
-                  "instanceGroups": _instance_groups(cell, bindings.get(cell.document_id, {}))}
+                  "ports": ports, "instances": instances, "sourceGeometry": geometry,
+                  "instanceGroups": _instance_groups(cell, cell_bindings)}
         circuits.append(result)
     return {"schema": BRIDGE_SCHEMA_V2, "circuits": circuits}
 

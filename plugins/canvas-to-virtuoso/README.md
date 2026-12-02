@@ -94,7 +94,8 @@ For a collapsed array, preparation preserves the order of the exported member
 IDs. When those instances have scalar references in Canvas, pass the
 `reverse-bindings.json` created by Virtuoso to Canvas for the same Project using
 `prepare.py --reverse-bindings FILE`. This restores the original native member
-names. You can repeat the option for separate reports. Preflight checks the
+names. A matching evidence row also restores an ungrouped instance's native
+reference. You can repeat the option for separate reports. Preflight checks the
 array range, bit connections, and process map before native import.
 
 The adapter and workflow derive from Analog Canvas, © 2026 Zengchun Chen and Zhishuai
