@@ -150,6 +150,13 @@ result and writes it at Canvas's current version.
 
 3. Import `design/project.icproj.json` in the Canvas editor.
 
+For a master with known CDF driver fields, set `parameterSource` to
+`"properties"` in its rule and map those fields in `parameters`. A mapping
+such as `"fingers": "nf"` writes the Canvas field when `fingers` is stored on
+the source instance, including an explicitly stored `1`. A missing stored
+value leaves the field unset. The embedded source snapshot retains both the
+stored properties and the effective CDF values.
+
 Use `--scale auto` (or enter `auto` in the Virtuoso Scale field) to fit a
 single drawing scale to the mapped symbols. The converter compares pin
 spans in the snapshot with the native symbol pins and records each estimate

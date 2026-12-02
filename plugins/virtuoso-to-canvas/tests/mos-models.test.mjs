@@ -83,6 +83,36 @@ test("a rule's model binds every MOS instance of its master, offline and nativel
   assert.deepEqual(missing(await canvasDiagnostics(native.project)), []);
 });
 
+test("stored MOS driver mappings preserve explicit values and leave missing fields unset", async () => {
+  const source = schematic();
+  const [nmos, pmos] = source.instances;
+  const field = (name, value) => ({name, type: typeof value === "number" ? "int" : "string", value});
+  nmos.effectiveCdfParameters.push(field("fingers", 1), field("multiplier", 1));
+  nmos.properties = [field("w", "1u"), field("fingers", 1), field("nf", 9), field("m", 1), field("ad", "20p")];
+  pmos.effectiveCdfParameters = pmos.effectiveCdfParameters.filter(({name}) => name !== "l");
+  pmos.effectiveCdfParameters.push(field("fingers", 4), field("multiplier", 1));
+  pmos.properties = [field("fingers", 4), field("nf", 1), field("multiplier", 1)];
+  const mappings = table(models);
+  for (const rule of Object.values(mappings.devices)) {
+    rule.parameterSource = "properties";
+    rule.parameters = {w: "w", l: "l", fingers: "nf", multiplier: "m"};
+  }
+
+  const native = await convertNativeSnapshot(source, mappings, {runtime, canvas});
+  const placed = native.project.documents[0].instances;
+  assert.deepEqual(placed.find(({name}) => name === "M1").parameters, {w: "1u", nf: "1"});
+  assert.deepEqual(placed.find(({name}) => name === "M2").parameters, {nf: "4", m: "1"});
+  const evidence = JSON.parse(native.project.source.files.find(({path}) => path.startsWith("virtuoso-source/")).content.text);
+  assert.deepEqual(evidence.snapshot.instances.map(({properties, effectiveCdfParameters}) => ({properties, effectiveCdfParameters})),
+    source.instances.map(({properties, effectiveCdfParameters}) => ({properties, effectiveCdfParameters})));
+
+  pmos.properties = pmos.properties.filter(({name}) => name !== "fingers");
+  const offline = await convertDesign(source, mappings, {runtime});
+  const output = offline.project.documents[0].instances;
+  assert.deepEqual(output.find(({reference}) => reference === "M1").netlist.parameters, {w: "1u", nf: "1"});
+  assert.deepEqual(output.find(({reference}) => reference === "M2").netlist.parameters, {m: "1"});
+});
+
 test("model is refused on rules that call a subcircuit or have no device class", async () => {
   const catalog = await loadCatalog(runtime);
   const source = commonSource();

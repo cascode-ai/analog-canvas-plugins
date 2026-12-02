@@ -60,6 +60,10 @@
                       "minLength": 1
                     }
                   },
+                  "parameterSource": {
+                    "type": "string",
+                    "const": "properties"
+                  },
                   "omitPins": {
                     "default": [],
                     "type": "array",

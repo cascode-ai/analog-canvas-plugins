@@ -113,10 +113,12 @@ export const MasterSchema = z.strictObject({
 });
 export type Master = z.infer<typeof MasterSchema>;
 const StringMap = z.record(z.string().min(1), z.string().min(1));
+export const ParameterSourceSchema = z.literal("properties");
 export const MappingSchema = z.strictObject({
   symbol: z.string().min(1),
   pins: StringMap,
   parameters: StringMap,
+  parameterSource: ParameterSourceSchema.optional(),
   externalSimulator: z.string().min(1).optional(),
   externalName: z.string().min(1).optional(),
   model: z.string().min(1).max(128).optional(),

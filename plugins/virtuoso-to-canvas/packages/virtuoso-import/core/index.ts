@@ -271,7 +271,7 @@ export function validateMapping(
       "Target pins must all be accounted for; no implicit bulk ties",
     );
   for (const [source, to] of Object.entries(mapping.parameters)) {
-    if (!item.parameterNames.includes(source))
+    if (mapping.parameterSource !== "properties" && !item.parameterNames.includes(source))
       throw new BackendError("UNKNOWN_PARAMETER", source);
     if (!target.parameters.includes(to))
       throw new BackendError("UNKNOWN_TARGET_PARAMETER", to);
@@ -381,7 +381,9 @@ export function recommendMappings(
         add(
           {
             ...built.mapping,
-            parameters: parametersFor(item, built.mapping.symbol, catalog),
+            parameters: built.mapping.parameterSource === "properties"
+              ? built.mapping.parameters
+              : parametersFor(item, built.mapping.symbol, catalog),
           },
           "builtin",
           [`Exact built-in rule ${built.id}; requires explicit confirmation`],
