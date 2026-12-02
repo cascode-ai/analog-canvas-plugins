@@ -18,6 +18,8 @@
     "test": "python test.py",
     "files": [
       "common.py",
+      "eda_source_v3.py",
+      "bridge_v3.py",
       "prepare.py",
       "virtuoso.py",
       "workflow.py",

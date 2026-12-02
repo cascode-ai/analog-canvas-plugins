@@ -69,7 +69,29 @@ at a time with overwrite disabled.
 It stops on the first failure. Inspect `import-journal.jsonl`, `import-result.json`
 and the target library before a retry. Each attempt requires a fresh results directory.
 
+### EDA Source v3
+
+With a Canvas version that offers EDA Source v3, export each Cell using
+`artifact: "eda-source-v3"` or the v3 option in the editor. Pass the v3 JSON files
+to the same `prepare.py --input` command, including every child called by a Cell
+in the batch. The files can be given in any order. Assembly uses document IDs
+for child calls and formal member IDs for bit connections.
+
+Each child call's process-map entry targets the child's Cell in the configured
+output library. Specify the intended symbol view and its expected pin offsets.
+Native import saves and verifies each child, generates its symbol with overwrite
+disabled, and checks the live formal pin offsets before importing its callers.
+If a selected Cell depends on a child outside the selection, its symbol must
+already exist with those offsets.
+
+For a collapsed array, preparation preserves the order of the exported member
+IDs. When those instances have scalar references in Canvas, pass the
+`reverse-bindings.json` created by Virtuoso to Canvas for the same Project using
+`prepare.py --reverse-bindings FILE`. This restores the original native member
+names. You can repeat the option for separate reports. Preflight checks the
+array range, bit connections, and process map before native import.
+
 The adapter and workflow derive from Analog Canvas, © 2026 Zengchun Chen and Zhishuai
 Zhang, and are licensed under [AGPL-3.0-only](LICENSE). The bundled
-[Virtuoso Bridge revision](https://github.com/chenzc24/virtuoso-bridge-lite/tree/db9eede3055d72b5fc7f83c829645fbca8ee5777)
+[Virtuoso Bridge revision](https://github.com/chenzc24/virtuoso-bridge-lite/tree/51f17d0d285ee903394081aa96c46850d10c4231)
 retains its MIT license in the wheel.

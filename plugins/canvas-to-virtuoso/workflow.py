@@ -91,9 +91,10 @@ def main(argv=None, *, single=False):
     parser.add_argument("--profile", help="Virtuoso Bridge server/session profile")
     args = parser.parse_args(argv)
     spec = read_json(args.input)
-    sources = select_cells(spec, args.cell, single=single)
     backend = Virtuoso(spec, read_json(args.process_map), args.process,
                        env_file=args.env, profile=args.profile)
+    sources = select_cells(backend.manifest, args.cell, single=single)
+    backend.schedule(sources)
     result = run_batch(sources, backend, args.output)
     print(json.dumps({"passed": result["passed"], "circuits": len(result["verified"]),
                       "output": str(args.output)}, indent=2))

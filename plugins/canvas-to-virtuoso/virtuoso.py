@@ -6,6 +6,7 @@ Connection settings are explicit and separate from source and process-map data.
 import copy
 from pathlib import Path
 
+from bridge_v3 import BRIDGE_SCHEMA_V2, hierarchy, translate
 from common import number, same_number
 
 SOURCE_SCHEMA = "analog-canvas-eda-source-v2"
@@ -78,6 +79,28 @@ def _drop_redundant_port_annotations(geometry):
                                    if port["occurrenceId"] not in redundant]
 
 
+def adapt_instance(item, cell_name):
+    if item["deviceClass"] == "subcircuit":
+        # Bridge looks a master up by device class: each subcircuit is its own device.
+        item["sourceDeviceClass"] = "subcircuit"
+        item["deviceClass"] = device_key(item)
+    if item.get("sourceExpandedFrom"):
+        raise ValueError(cell_name + ": Bridge cannot yet resolve shared endpoints of expanded inverters")
+    if item["deviceClass"] != "mos":
+        return
+    unit = item.get("sourceLengthUnit")
+    if unit not in ("m", "um"):
+        raise ValueError("MOS needs an explicit sourceLengthUnit")
+    item["originalSourceParameters"] = dict(item["sourceParameters"])
+    for name in ("w", "l"):
+        value = number(item["sourceParameters"][name], unit, "length")
+        if not value.is_finite() or value <= 0:
+            raise ValueError("MOS dimensions must be positive finite literals")
+        # Explicit scientific SI prevents Bridge's bare-number micrometre rule.
+        item["sourceParameters"][name] = format(value, "E")
+    item["sourceLengthUnit"] = "m"
+
+
 def prepare_manifest(source):
     """Adapt the Canvas source projection, without applying HES size policies."""
     if source.get("schema") != SOURCE_SCHEMA:
@@ -108,26 +131,19 @@ def prepare_manifest(source):
             for point in contact["endpoints"]:
                 endpoint(point)
         for item in circuit["instances"]:
-            if item["deviceClass"] == "subcircuit":
-                # Bridge looks a master up by device class: each subcircuit is its own device.
-                item["sourceDeviceClass"] = "subcircuit"
-                item["deviceClass"] = device_key(item)
-            if item.get("sourceExpandedFrom"):
-                raise ValueError(circuit["cellName"] +
-                    ": Bridge cannot yet resolve shared endpoints of expanded inverters")
-            if item["deviceClass"] == "mos":
-                unit = item.get("sourceLengthUnit")
-                if unit not in ("m", "um"):
-                    raise ValueError("MOS needs an explicit sourceLengthUnit")
-                item["originalSourceParameters"] = dict(item["sourceParameters"])
-                for name in ("w", "l"):
-                    value = number(item["sourceParameters"][name], unit, "length")
-                    if not value.is_finite() or value <= 0:
-                        raise ValueError("MOS dimensions must be positive finite literals")
-                    # Explicit scientific SI prevents Bridge's bare-number micrometre rule.
-                    item["sourceParameters"][name] = format(value, "E")
-                item["sourceLengthUnit"] = "m"
+            adapt_instance(item, circuit["cellName"])
     return bridge_api().load_schematic_manifest(result)
+
+
+def prepare_v3_manifest(cells, bindings):
+    manifest = translate(cells, bindings)
+    for source, circuit in zip(cells, manifest["circuits"]):
+        for item in circuit["instances"]:
+            try:
+                adapt_instance(item, circuit["cellName"])
+            except (KeyError, ValueError) as error:
+                raise ValueError(f"{source.at}.instances[{item['id']}]: {error}") from error
+    return bridge_api().load_schematic_manifest(manifest)
 
 
 def plan_circuit(source, process_map, process):
@@ -157,6 +173,38 @@ def plan_circuit(source, process_map, process):
     return bridge_api().plan_manifest_circuit(source, process_map, process)
 
 
+def child_symbols(circuits, process_map, process):
+    """Resolve generated child symbols against the explicit process map."""
+    ordered, calls = hierarchy(circuits)
+    devices = process_devices(process_map, process)
+    library = process_map["processes"][process]["outputLibrary"]
+    symbols = {}
+    for parent, child, call in calls:
+        at = f"{parent['cellName']}/{call['reference']}"
+        key = device_key(call)
+        device = devices.get(key)
+        if device is None:
+            raise ValueError(f"{at}: missing process-map device {key!r}")
+        if device["library"] != library or device["cell"] != child["cellName"]:
+            raise ValueError(f"{at}: {key!r} must target child symbol {library}/{child['cellName']}")
+        pins = {port["name"] for port in child["ports"]}
+        if {node["pinName"] for node in call["nodes"]} != pins:
+            raise ValueError(f"{at}: call pins disagree with the generated child symbol")
+        if any(target != pin for pin, target in (device.get("pinMap") or {}).items() if pin in pins):
+            raise ValueError(f"{at}: the process map may not rename generated child pins")
+        if set(device["pinOffsets"]) != pins:
+            raise ValueError(f"{at}: pinOffsets must cover every generated child pin exactly")
+        view = device.get("view", "symbol")
+        child_id = child["sourceDocumentId"]
+        target = symbols.setdefault(child_id, {"view": view, "devices": {}})
+        if target["view"] != view:
+            raise ValueError(f"{at}: callers of {child['cellName']!r} select different symbol views")
+        if any(entry["pinOffsets"] != device["pinOffsets"] for entry in target["devices"].values()):
+            raise ValueError(f"{at}: callers of {child['cellName']!r} disagree on symbol pin offsets")
+        target["devices"][key] = device
+    return ordered, symbols
+
+
 class Virtuoso:
     name = "virtuoso"
 
@@ -168,6 +216,11 @@ class Virtuoso:
             raise ValueError("Unknown process: " + process)
         self.process = process
         self.library = self.process_map["processes"][process]["outputLibrary"]
+        self.native_connectivity = self.manifest["schema"] == BRIDGE_SCHEMA_V2
+        self.symbols = {}
+        if self.native_connectivity:
+            self.manifest["circuits"], self.symbols = child_symbols(self.manifest["circuits"], self.process_map, process)
+        self.schedule(self.manifest["circuits"])
         self.client = client
         self.env_file = Path(env_file).resolve() if env_file is not None else None
         self.profile = profile
@@ -175,6 +228,16 @@ class Virtuoso:
         self._ready = False
         if client is None and (self.env_file is None or not self.env_file.is_file()):
             raise ValueError("Provide an explicit Bridge environment file or an existing client")
+
+    def schedule(self, sources):
+        if self.native_connectivity:
+            self.pending_symbols = {source["sourceDocumentId"] for source in sources} & self.symbols.keys()
+            self.selected_devices = {device_key(instance) for source in sources for instance in source["instances"]}
+
+    def audit_devices(self, devices):
+        config = {**self.process_map["processes"][self.process], "devices": devices}
+        subset = {**self.process_map, "sharedDevices": {}, "processes": {self.process: config}}
+        return self.api.validate_process_master_offsets(self.client, subset, [self.process])
 
     def preflight(self, source):
         if source not in self.manifest["circuits"]:
@@ -187,7 +250,12 @@ class Virtuoso:
             from virtuoso_bridge.env import set_runtime_env_file
             set_runtime_env_file(str(self.env_file))
             self.client = VirtuosoClient.from_env(profile=self.profile)
-        self.api.validate_process_master_offsets(self.client, self.process_map, [self.process])
+        if self.native_connectivity:
+            devices = process_devices(self.process_map, self.process)
+            generated = {key for child in self.pending_symbols for key in self.symbols[child]["devices"]}
+            self.audit_devices({key: devices[key] for key in self.selected_devices - generated})
+        else:
+            self.api.validate_process_master_offsets(self.client, self.process_map, [self.process])
         self._ready = True
 
     def import_one(self, source):
@@ -207,4 +275,12 @@ class Virtuoso:
         verification = result.get("verification")
         if not isinstance(verification, dict) or verification.get("passed") is not True:
             raise ValueError("Bridge did not verify the installed cell")
+        if self.native_connectivity and source["sourceDocumentId"] in self.pending_symbols:
+            target = self.symbols[source["sourceDocumentId"]]
+            cell, view = source["cellName"], target["view"]
+            self.emit("symbol-generation", cell, library=self.library, view=view)
+            self.client.symbol.generate_from_schematic(self.library, cell, symbol_view=view, overwrite=False)
+            checks = self.audit_devices(target["devices"])
+            self.pending_symbols.remove(source["sourceDocumentId"])
+            verification = {**verification, "symbol": {"view": view, "masterChecks": checks}}
         return verification
