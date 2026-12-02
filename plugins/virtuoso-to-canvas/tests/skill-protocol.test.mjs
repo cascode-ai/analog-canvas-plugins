@@ -62,6 +62,8 @@ test("scan and personal apply keep MOS and gate bindings when editing parameters
   Object.assign(mos, {library: "demo", cell: "mos"});
   Object.assign(gate, {library: "demo", cell: "nand"});
   mos.effectiveCdfParameters.find(({name}) => name === "l").value = "240n";
+  mos.properties = structuredClone(mos.effectiveCdfParameters);
+  mos.effectiveCdfParameters.push({name: "multiplier", type: "int", value: 1});
   const omitPins = ["Z_AUX", "A_AUX"];
   data.symbols.find(({id}) => id === mos.symbolId).terminals.push(
     ...omitPins.map(name => ({name, netId: null, pins: []})));
@@ -101,7 +103,7 @@ test("scan and personal apply keep MOS and gate bindings when editing parameters
   });
   assert.deepEqual(retained.get("generic-box"), {externalName: boxRule.externalName});
 
-  const parameters = {...mosRule.parameters, l: "l"};
+  const parameters = {...mosRule.parameters, l: "l", multiplier: "m"};
   const pins = {...gateRule.pins, A: "B", B: "A"};
   const edited = {[mosDevice]: {...mosRule, parameters}, [gateDevice]: {...gateRule, pins}, [boxDevice]: boxRule};
   for (const [name, rule] of Object.entries(edited)) {
