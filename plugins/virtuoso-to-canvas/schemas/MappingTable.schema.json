@@ -60,6 +60,13 @@
                       "minLength": 1
                     }
                   },
+                  "parameterSource": {
+                    "type": "string",
+                    "enum": [
+                      "properties",
+                      "effective-cdf"
+                    ]
+                  },
                   "omitPins": {
                     "default": [],
                     "type": "array",
