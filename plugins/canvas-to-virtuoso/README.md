@@ -91,7 +91,9 @@ already exist with those offsets.
 
 For a Project with embedded custom child symbols, generate their artwork, pins
 and simulator terminal order in a fresh target library before importing the
-schematics. Use the grid and source-to-grid scale from your geometry mapping:
+schematics. Local Project export requires Node and the MCP's matching headless
+bundle. Set `ANALOG_CANVAS_HEADLESS` to the absolute path of that bundle for
+both Project commands. Use the grid and source-to-grid scale from your geometry mapping:
 
 ```sh
 .venv/bin/python build_project_symbols.py design.icproj.json --canvas-mcp /path/to/package/bin/analog-canvas-mcp.mjs --library MY_TARGET --grid-unit 0.0625 --source-scale-in-grid-units 1 --out symbols
