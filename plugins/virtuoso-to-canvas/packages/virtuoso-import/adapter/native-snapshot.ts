@@ -241,6 +241,7 @@ export async function convertNativeSnapshot(
     runtime: Runtime;
     canvas: CanvasMcp;
     scale?: number | "auto";
+    portPlacement?: "stub" | "source";
     presentation?: ResolvedUserConfig["presentation"];
     modelLibrary?:unknown;
   },
@@ -592,8 +593,8 @@ export async function convertNativeSnapshot(
       unsupported("Port " + t.name + " needs one OA pin location");
     const ns = rows.map((p) => p.net),
       point = generated("port", t.id);
-    // A pin a source wire already reaches stays as drawn.
-    const near = wireEnds.has(key(world, ns)) ? undefined : freeEnds
+    // A source placement keeps the Cell Pin at its OA insertion.
+    const near = options.portPlacement === "source" || wireEnds.has(key(world, ns)) ? undefined : freeEnds
       .filter(([k, e]) => stable(e.ns) === stable(ns) && !contacts.has(k))
       .sort(([, a], [, b]) =>
         Math.hypot(a.at[0] - world[0], a.at[1] - world[1]) -

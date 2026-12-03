@@ -12,6 +12,10 @@ run the following command with your mapping table.
 node dist/packages/cli/src/main.js native-convert design.snapshot.json --mappings mappings.json --scale auto --out converted
 ```
 
+Pass `--port-placement source` to keep Cell Pins at their OA insertion points
+and label disconnected wire stubs. The default `stub` placement moves eligible
+name-connected pins onto the matching wire stubs.
+
 Use a numeric scale when the drawing has no mapped symbols with measurable
 pin spans. The report lists source and target coordinates, omitted shapes
 and verified connections. [Native conversion inputs and limits](docs/native-connectivity.md)
