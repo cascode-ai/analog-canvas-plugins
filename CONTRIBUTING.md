@@ -12,6 +12,8 @@ Each change is one pull request; contributors open it from a fork. [The check](#
 
 See [AGENTS.md](AGENTS.md) for language conventions and repository maintenance skills.
 
+If several worktrees compete for resources, see [Sharing a development machine](docs/development-tools.md) for optional local scheduling.
+
 ## Register an existing repository
 
 Your code, issues and releases stay in your repository, which must be public and have at least one Release. Add `plugins/<id>/canvas-plugin.json` with `source` and `install`; see [the manifest](#the-manifest).
