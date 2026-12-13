@@ -74,6 +74,24 @@ Every Monday, and whenever a core maintainer starts it, the Weekly workflow runs
 - Each failing plugin keeps one issue, which mentions its maintainers; the first run that finds no problem closes it. After 60 days open, the index marks the plugin `"status": "needs-maintainer"`, and its failing build no longer blocks a Canvas upgrade. Anyone may then [adopt it](#adopt-a-plugin), and a core maintainer may move it to `archive/`.
 - It reports when Canvas's committed copy of the index, `config/plugins-index.json` in the Canvas repository, is older than the current index.
 
+### Audit the scheduled run locally
+
+From a checkout with the expected hosted plugins, use a fresh directory for the run history and artifacts. These read-only commands use GitHub CLI and a POSIX shell.
+
+```sh
+audit=$(mktemp -d)
+gh api 'repos/cascode-ai/analog-canvas-plugins/actions/workflows/weekly.yml/runs?event=schedule&per_page=10' --jq '{runs: .workflow_runs}' > "$audit/history.json"
+id=$(node -p "require(process.argv[1]).runs[0]?.id ?? ''" "$audit/history.json")
+if [ -n "$id" ]; then
+  gh run download "$id" -R cascode-ai/analog-canvas-plugins -n weekly -D "$audit/$id"
+fi
+node scripts/audit-weekly.mjs "$audit/history.json" "$audit"
+```
+
+The audit exits nonzero if the most recent scheduled run predates the latest cron slot, the workflow did not succeed, the artifact is missing or incomplete, or any hosted plugin failed. It prints the latest scheduled rows even when stale. A manual run can demonstrate recovery separately. An overdue result alone cannot tell whether a run was delayed, deleted or never started.
+
+If a slot is missing, check for a queued run and verify the workflow is active. Ask a core maintainer to investigate and run Weekly manually if needed. Compare each failed row with its existing health issue and reproduce it using the recorded MCP release. Verify the next scheduled artifact before closing a scheduling investigation.
+
 ## Merging
 
 `chenzc24` and `Arcadia-1` are the core maintainers. Their own pull requests merge once the checks pass. Everyone else's pull requests are reviewed and merged by a core maintainer. Plugin maintainers are listed in their manifests, not in CODEOWNERS, and hold no repository permission.
