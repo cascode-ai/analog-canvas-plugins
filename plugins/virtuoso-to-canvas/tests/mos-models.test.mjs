@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { commonSource } from "./common-source.mjs";
-import { canvas, canvasDiagnostics, root } from "./canvas.mjs";
+import { canvas, canvasDiagnostics, reopenProject, root } from "./canvas.mjs";
 import { convertDesign, loadCatalog } from "../dist/packages/virtuoso-import/adapter/index.js";
 import { convertNativeSnapshot } from "../dist/packages/virtuoso-import/adapter/native-snapshot.js";
 import { prepareMappings } from "../dist/packages/virtuoso-import/core/index.js";
@@ -103,7 +103,14 @@ test("model-bound MOS rules preserve stored drivers and let missing values use P
   }
 
   const native = await convertNativeSnapshot(source, mappings, {runtime, canvas});
-  const placed = native.project.documents[0].instances;
+  const saved = await reopenProject(native.project);
+  const placed = saved.documents[0].instances;
+  for (const [name, type] of [["M1", "nmos"], ["M2", "pmos"]]) {
+    const device = placed.find((i) => i.name === name);
+    assert.equal(device.type, type);
+    assert.deepEqual(device.target ?? saved.defaults.instancesByType?.[type]?.target,
+      {kind: "model", deviceClass: "mos", name: models[type]});
+  }
   assert.deepEqual(placed.find(({name}) => name === "M1").parameters, {w: "1u", nf: "1"});
   assert.deepEqual(placed.find(({name}) => name === "M2").parameters, {nf: "4", m: "1"});
   const evidence = JSON.parse(native.project.source.files.find(({path}) => path.startsWith("virtuoso-source/")).content.text);

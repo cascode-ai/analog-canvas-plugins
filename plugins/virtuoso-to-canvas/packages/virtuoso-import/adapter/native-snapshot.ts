@@ -349,7 +349,10 @@ export async function convertNativeSnapshot(
   }
   const project = await upgradeTemplate(template.project, options.canvas);
   if (!NativeProjectVersionSchema.safeParse(project.schemaVersion).success)
-    unsupported("Expected Canvas Project schema 87, 88 or 89 for native connectivity");
+    unsupported(
+      `native-convert cannot edit Project schema ${project.schemaVersion} written by Canvas MCP ${options.canvas.version}. ` +
+        "Retry the original snapshot with Canvas MCP 0.17.135 and its matching headless bundle.",
+    );
   const doc = placedCell.parse(
     project.documents.find(
       (d: { id: string }) => d.id === project.topDocumentId,

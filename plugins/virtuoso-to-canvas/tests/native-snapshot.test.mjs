@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { nativeExample } from "./native-fixture.mjs";
-import { root, withCanvas } from "./canvas.mjs";
+import { reopenProject, root, withCanvas } from "./canvas.mjs";
 import { nativePortOrientation } from "../dist/packages/virtuoso-import/adapter/native-snapshot.js";
 import { readNativeConnectivity } from "../dist/packages/virtuoso-import/core/index.js";
 
@@ -154,12 +154,20 @@ test("native-convert maps a real array, routes a mixed bus to an asymmetrical po
     ),
   );
   assert(d.drafting.objects.some((o) => o.content?.runs?.includes("Review")));
-  const [clk, ref] = await withCanvas(
-    project,
-    ["CLK", "REF"].map((name) => ({
+  const reopened = await reopenProject(project);
+  const saved = reopened.documents[0];
+  assert.deepEqual(saved.netlist.terminals[0].signal.members.map((m) => m.name), ["IN<1>", "CLK"]);
+  assert.deepEqual(saved.instanceGroups[0].memberIds, d.instanceGroups[0].memberIds);
+  const [inputNet, clk, ref] = await withCanvas(
+    reopened,
+    ["IN<1>", "CLK", "REF"].map((name) => ({
       tool: "inspect",
       args: { target: { kind: "net", name } },
     })),
+  );
+  assert.deepEqual(
+    inputNet.terminals.filter((t) => t.pinName === "1").map((t) => t.instanceId),
+    [report.sourceMembers["L<0>"]],
   );
   assert.deepEqual(
     clk.terminals.filter((t) => t.pinName === "1").map((t) => t.instanceId),
