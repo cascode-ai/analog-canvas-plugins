@@ -64,6 +64,20 @@ The check requires that:
 - the pinned Canvas assets match `canvas.lock.json` before any plugin is built;
 - `template/` and each changed hosted plugin build and test in isolation, and their `files` exist after the build.
 
+### Offline archive preflight
+
+Use Node.js and Python 3 (`python` on Windows, `python3` elsewhere) to check a local hosted archive without installing or running it. Keep the artifacts and both JSON records outside Git.
+
+```sh
+node scripts/preflight.mjs ZIP CANDIDATE.json REVIEW.json REVIEW_SHA256 POLICY [PATCH]
+```
+
+- Obtain the current review SHA-256 independently from the maintainer. Never derive the trusted value from the bundle under test. All digests are lowercase hex over exact file bytes.
+- The review contains only `schemaVersion` (1), `candidateSha256` (the candidate JSON), `policySha256` (the policy document), `notices` and `holds`. The last two are maps from plugin-relative paths to SHA-256. Include `LICENSE` and all required third-party notices. List every unresolved asset under `holds`.
+- The candidate records `plugin`, `version`, `sourceRevision` (full Git SHA), `zip` (archive filename), `sha256` (ZIP), `memberCount`, `members` (all file paths below the plugin ID mapped to SHA-256) and `licenses` (same map as `notices`). Omit download URLs and approval fields. Supply PATCH only for a recorded `sourcePatch` with `path` (filename) and `sha256`. Each optional `heldPaths` entry must have a `candidate` digest matching its review hold.
+
+Exit 1 (`INVALID`) means stop and investigate the inputs. Exit 2 (`HOLD`) means the bytes match but decisions remain open. Exit 0 (`TECHNICAL_PASS`) confirms consistency with a review containing no holds. Every result has `approved: false`. The check cannot establish authority, notice completeness, review freshness or build provenance independently. Obtain a new review for any change. See [the synthetic examples](scripts/test/preflight.test.mjs).
+
 ## The weekly check
 
 Every Monday, and whenever a core maintainer starts it, the Weekly workflow runs `node scripts/registry.mjs --weekly`, which builds and tests every hosted plugin against the newest Canvas MCP release, then `--report`:
