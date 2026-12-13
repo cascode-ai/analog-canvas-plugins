@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
-import { auditWeekly } from '../audit-weekly.mjs'
+import { auditFromGitHub, auditWeekly } from '../audit-weekly.mjs'
 
 const scheduled = { id: 1, event: 'schedule', conclusion: 'success', created_at: '2026-12-07T06:18:00Z' }
 const hosted = ['one', 'two']
@@ -44,4 +47,27 @@ test('missing evidence, incomplete rows and workflow failures never pass', () =>
   assert.deepEqual(audit({ results: [artifact.results[0]] }).missing, ['two'])
   assert.equal(audit({ results: [artifact.results[0], artifact.results[0]] }).ok, false)
   assert.equal(audit(artifact, 'failure').ok, false)
+})
+
+test('the GitHub audit saves the selected schedule for offline replay and never reuses a directory', t => {
+  const root = mkdtempSync(join(tmpdir(), 'weekly-audit-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const directory = join(root, 'evidence')
+  const run = { ...scheduled, created_at: new Date().toISOString() }
+  const runs = [{ ...run, id: 3, event: 'workflow_dispatch' }, run]
+  const calls = []
+  const gh = args => {
+    calls.push(args)
+    if (args[0] === 'api') return JSON.stringify({ runs })
+    const target = join(directory, '1')
+    assert.deepEqual(args, ['run', 'download', '1', '-R', 'cascode-ai/analog-canvas-plugins', '-n', 'weekly', '-D', target])
+    mkdirSync(target)
+    writeFileSync(join(target, 'weekly.json'), JSON.stringify(artifact))
+  }
+  const audit = auditFromGitHub(directory, hosted, gh)
+  assert.deepEqual(audit.results, artifact.results)
+  assert.deepEqual(JSON.parse(readFileSync(join(directory, 'history.json'), 'utf8')), { runs })
+  assert.match(calls[0][1], /weekly[.]yml[/]runs[?]event=schedule/)
+  assert.throws(() => auditFromGitHub(directory, hosted, gh), { code: 'EEXIST' })
+  assert.equal(calls.length, 2)
 })

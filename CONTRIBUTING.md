@@ -76,17 +76,13 @@ Every Monday, and whenever a core maintainer starts it, the Weekly workflow runs
 
 ### Audit the scheduled run locally
 
-From a checkout with the expected hosted plugins, use a fresh directory for the run history and artifacts. These read-only commands use GitHub CLI and a POSIX shell.
+From a checkout with the expected hosted plugins, use Node 24 and an authenticated GitHub CLI. Run the following command from the repository root with a new output directory. It reads scheduled runs and downloads the latest scheduled artifact without running plugin code or changing GitHub.
 
 ```sh
-audit=$(mktemp -d)
-gh api 'repos/cascode-ai/analog-canvas-plugins/actions/workflows/weekly.yml/runs?event=schedule&per_page=10' --jq '{runs: .workflow_runs}' > "$audit/history.json"
-id=$(node -p "require(process.argv[1]).runs[0]?.id ?? ''" "$audit/history.json")
-if [ -n "$id" ]; then
-  gh run download "$id" -R cascode-ai/analog-canvas-plugins -n weekly -D "$audit/$id"
-fi
-node scripts/audit-weekly.mjs "$audit/history.json" "$audit"
+node scripts/audit-weekly.mjs --github weekly-evidence
 ```
+
+Keep the evidence outside commits. To replay it offline, run `node scripts/audit-weekly.mjs weekly-evidence/history.json weekly-evidence`. Append an ISO timestamp such as `2026-12-13T06:00:00Z` to evaluate freshness at that time. If a download fails, check artifact retention and access before drawing conclusions about individual plugins.
 
 The audit exits nonzero if the most recent scheduled run predates the latest cron slot, the workflow did not succeed, the artifact is missing or incomplete, or any hosted plugin failed. It prints the latest scheduled rows even when stale. A manual run can demonstrate recovery separately. An overdue result alone cannot tell whether a run was delayed, deleted or never started.
 
