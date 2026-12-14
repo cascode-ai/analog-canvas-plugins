@@ -22,10 +22,14 @@ export function auditWeekly(runs, hosted, now, readArtifact) {
   const artifact = readArtifact(run.id)
   if (!artifact) return { ...summary, ok: false, evidence: 'missing weekly.json' }
   const { canvas, results } = artifact
+  if (!Array.isArray(results) || results.some(row => typeof row?.id !== 'string'))
+    return { ...summary, ok: false, evidence: 'invalid plugin results' }
+  const validLock = typeof canvas?.version === 'string' && /^\d+\.\d+\.\d+$/.test(canvas.version) &&
+    typeof canvas.sha256sums === 'string' && /^[0-9a-f]{64}$/.test(canvas.sha256sums)
   const missing = hosted.filter(id => !results.some(row => row.id === id))
   const complete = missing.length === 0 && results.length === hosted.length && hosted.length > 0
-  const ok = fresh && run.conclusion === 'success' && complete && results.every(row => row.passed === true)
-  return { ...summary, ok, complete, missing, canvas, results }
+  const ok = validLock && fresh && run.conclusion === 'success' && complete && results.every(row => row.passed === true)
+  return { ...summary, ok, complete, missing, canvas, results, ...(validLock ? {} : { evidence: 'invalid Canvas lock' }) }
 }
 
 // Save only audit fields. Use a new directory so an old artifact cannot

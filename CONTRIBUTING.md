@@ -98,7 +98,7 @@ node scripts/audit-weekly.mjs --github weekly-evidence
 
 Keep the evidence outside commits. To replay it offline, run `node scripts/audit-weekly.mjs weekly-evidence/history.json weekly-evidence`. Append an ISO timestamp such as `2026-12-13T06:00:00Z` to evaluate freshness at that time. If a download fails, check artifact retention and access before drawing conclusions about individual plugins.
 
-The audit exits nonzero if the most recent scheduled run predates the latest cron slot, the workflow did not succeed, the artifact is missing or incomplete, or any hosted plugin failed. It prints the latest scheduled rows even when stale. A manual run can demonstrate recovery separately. An overdue result alone cannot tell whether a run was delayed, deleted or never started.
+The audit exits nonzero if the most recent scheduled run predates the latest cron slot, the workflow did not succeed, the artifact is missing or incomplete (including the MCP version and checksum manifest digest), or any hosted plugin failed. It prints the latest scheduled rows even when stale. A manual run can demonstrate recovery separately. An overdue result alone cannot tell whether a run was delayed, deleted or never started.
 
 If a slot is missing, check for a queued run and verify the workflow is active. Ask a core maintainer to investigate and run Weekly manually if needed. Compare each failed row with its existing health issue and reproduce it using the recorded MCP release. Verify the next scheduled artifact before closing a scheduling investigation.
 

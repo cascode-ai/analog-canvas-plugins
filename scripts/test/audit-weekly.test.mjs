@@ -7,7 +7,7 @@ import { auditFromGitHub, auditWeekly } from '../audit-weekly.mjs'
 
 const scheduled = { id: 1, event: 'schedule', conclusion: 'success', created_at: '2026-12-07T06:18:00Z' }
 const hosted = ['one', 'two']
-const artifact = { canvas: { version: '0.0.2' }, results: hosted.map(id => ({ id, passed: true })) }
+const artifact = { canvas: { version: '0.0.2', sha256sums: 'a'.repeat(64) }, results: hosted.map(id => ({ id, passed: true })) }
 const now = Date.parse('2026-12-13T12:00:00Z')
 
 test('the scheduled artifact is current until the next Monday at 06:17 UTC', () => {
@@ -70,4 +70,16 @@ test('the GitHub audit saves the selected schedule for offline replay and never 
   assert.match(calls[0][1], /weekly[.]yml[/]runs[?]event=schedule/)
   assert.throws(() => auditFromGitHub(directory, hosted, gh), { code: 'EEXIST' })
   assert.equal(calls.length, 2)
+})
+
+test('require a replayable Canvas lock and well-formed weekly rows', () => {
+  const audit = data => auditWeekly([scheduled], hosted, now, () => data)
+  for (const canvas of [undefined, {}, { version: '0.0.2' }, { ...artifact.canvas, version: 'latest' },
+    { ...artifact.canvas, sha256sums: 'abc' }]) {
+    const result = audit({ ...artifact, canvas })
+    assert.equal(result.ok, false)
+    assert.equal(result.evidence, 'invalid Canvas lock')
+    assert.deepEqual(result.results, artifact.results)
+  }
+  for (const results of [undefined, {}, [null]]) assert.equal(audit({ ...artifact, results }).ok, false)
 })
