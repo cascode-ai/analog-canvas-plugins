@@ -1,10 +1,10 @@
 import { fixture } from "./fixture.mjs";
 
-export function nativeExample() {
+export function nativeExample(prefix = "L") {
   const s = fixture();
   s.instances = [s.instances[0]];
   const i = s.instances[0];
-  i.id = "L<0:1>";
+  i.id = prefix + "<0:1>";
   i.name = i.id;
   i.arrayCount = 2;
   const [a, b] = i.terminals;
@@ -29,7 +29,7 @@ export function nativeExample() {
   ];
   s.nativeConnectivity = {
     version: 1,
-    instances: [{ id: i.id, members: ["L<0>", "L<1>"] }],
+    instances: [{ id: i.id, members: [prefix + "<0>", prefix + "<1>"] }],
     nets: [
       { id: a.netId, members: ["IN<1>", "CLK"], signalNames: ["IN<1>", "CLK"] },
       { id: b.netId, members: ["REF", "REF"], signalNames: ["REF", "REF"] },

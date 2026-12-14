@@ -64,6 +64,20 @@ The check requires that:
 - the pinned Canvas assets match `canvas.lock.json` before any plugin is built;
 - `template/` and each changed hosted plugin build and test in isolation, and their `files` exist after the build.
 
+### Offline archive preflight
+
+Use Node.js and Python 3 (`python` on Windows, `python3` elsewhere) to check a local hosted archive without installing or running it. Keep the artifacts and both JSON records outside Git.
+
+```sh
+node scripts/preflight.mjs ZIP CANDIDATE.json REVIEW.json REVIEW_SHA256 POLICY [PATCH]
+```
+
+- Obtain the current review SHA-256 independently from the maintainer. Never derive the trusted value from the bundle under test. All digests are lowercase hex over exact file bytes.
+- The review contains only `schemaVersion` (1), `candidateSha256` (the candidate JSON), `policySha256` (the policy document), `notices` and `holds`. The last two are maps from plugin-relative paths to SHA-256. Include `LICENSE` and all required third-party notices. List every unresolved asset under `holds`.
+- The candidate records `plugin`, `version`, `sourceRevision` (full Git SHA), `zip` (archive filename), `sha256` (ZIP), `memberCount`, `members` (all file paths below the plugin ID mapped to SHA-256) and `licenses` (same map as `notices`). Omit download URLs and approval fields. Supply PATCH only for a recorded `sourcePatch` with `path` (filename) and `sha256`. Each optional `heldPaths` entry must have a `candidate` digest matching its review hold.
+
+Exit 1 (`INVALID`) means stop and investigate the inputs. Exit 2 (`HOLD`) means the bytes match but decisions remain open. Exit 0 (`TECHNICAL_PASS`) confirms consistency with a review containing no holds. Every result has `approved: false`. The check cannot establish authority, notice completeness, review freshness or build provenance independently. Obtain a new review for any change. See [the synthetic examples](scripts/test/preflight.test.mjs).
+
 ## The weekly check
 
 Every Monday, and whenever a core maintainer starts it, the Weekly workflow runs `node scripts/registry.mjs --weekly`, which builds and tests every hosted plugin against the newest Canvas MCP release, then `--report`:
@@ -73,6 +87,20 @@ Every Monday, and whenever a core maintainer starts it, the Weekly workflow runs
 - Each plugin's `worksWith` is compared with the `interfaces.json` that the pinned release publishes: a version is supported from its `oldestRead` up to its `writes`. A release without `interfaces.json` leaves `worksWith` unchecked.
 - Each failing plugin keeps one issue, which mentions its maintainers; the first run that finds no problem closes it. After 60 days open, the index marks the plugin `"status": "needs-maintainer"`, and its failing build no longer blocks a Canvas upgrade. Anyone may then [adopt it](#adopt-a-plugin), and a core maintainer may move it to `archive/`.
 - It reports when Canvas's committed copy of the index, `config/plugins-index.json` in the Canvas repository, is older than the current index.
+
+### Audit the scheduled run locally
+
+From a checkout with the expected hosted plugins, use Node 24 and an authenticated GitHub CLI. Run the following command from the repository root with a new output directory. It reads scheduled runs and downloads the latest scheduled artifact without running plugin code or changing GitHub.
+
+```sh
+node scripts/audit-weekly.mjs --github weekly-evidence
+```
+
+Keep the evidence outside commits. To replay it offline, run `node scripts/audit-weekly.mjs weekly-evidence/history.json weekly-evidence`. Append an ISO timestamp such as `2026-12-13T06:00:00Z` to evaluate freshness at that time. If a download fails, check artifact retention and access before drawing conclusions about individual plugins.
+
+The audit exits nonzero if the most recent scheduled run predates the latest cron slot, the workflow did not succeed, the artifact is missing or incomplete (including the MCP version and checksum manifest digest), or any hosted plugin failed. It prints the latest scheduled rows even when stale. A manual run can demonstrate recovery separately. An overdue result alone cannot tell whether a run was delayed, deleted or never started.
+
+If a slot is missing, check for a queued run and verify the workflow is active. Ask a core maintainer to investigate and run Weekly manually if needed. Compare each failed row with its existing health issue and reproduce it using the recorded MCP release. Verify the next scheduled artifact before closing a scheduling investigation.
 
 ## Merging
 

@@ -6,6 +6,14 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { canvas, emptyProject, root, withCanvas } from "./canvas.mjs";
 import { runLocal } from "../dist/packages/canvas-local/index.js";
+import { NativeProjectVersionSchema } from "../dist/packages/virtuoso-import/adapter/native-connectivity.js";
+
+test("native editing accepts schema 93 even when the pinned writer emits 89", () => {
+  for (const version of [87, 88, 89, 93])
+    assert.equal(NativeProjectVersionSchema.parse(version), version);
+  for (const version of [90, 91, 92, 94])
+    assert.equal(NativeProjectVersionSchema.safeParse(version).success, false);
+});
 
 test("native-connectivity preserves real scalar parts while authoring an array, a mixed bus, a slice and a broadcast", async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "vc-native-cli-"));

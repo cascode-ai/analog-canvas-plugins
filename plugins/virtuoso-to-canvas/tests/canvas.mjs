@@ -2,7 +2,7 @@
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {canvasMcpFromEnvironment, runLocal} from '../dist/packages/canvas-local/index.js';
-import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import {blockSymbol} from '../dist/packages/virtuoso-import/adapter/generic-box.js';
 import {createSymbolResolver, loadCanvasSymbols} from '../packages/virtuoso-import/engine/canvas_geometry.mjs';
@@ -39,6 +39,18 @@ export async function withCanvas(project, calls) {
     return results.map(result => result.value);
   } finally {
     await rm(workspace, {recursive: true, force: true});
+  }
+}
+
+/** Reopen the converter output and read back the Project saved by Canvas. */
+export async function reopenProject(project) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'vc-readback-'));
+  try {
+    const outputPath = path.join(dir, 'saved.icproj.json');
+    await withCanvas(project, [{tool: 'export_file', args: {artifact: 'project', outputPath}}]);
+    return JSON.parse(await readFile(outputPath, 'utf8'));
+  } finally {
+    await rm(dir, {recursive: true, force: true});
   }
 }
 

@@ -9,7 +9,7 @@ import {
 } from "../../canvas-local/index.js";
 import { BackendError, digest, stable, z } from "../core/index.js";
 
-export const NativeProjectVersionSchema = z.literal([87, 88, 89]);
+export const NativeProjectVersionSchema = z.literal([87, 88, 89, 93]);
 
 const id = z.string().min(1);
 const at = z.tuple([z.number().finite(), z.number().finite()]);

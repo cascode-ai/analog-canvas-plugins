@@ -19,11 +19,17 @@ try {
   const catalog = JSON.parse(await readResource(mcp, path.join(scratch, "workspace"), uri));
   if (catalog.format !== "icm-razavi-authoring-catalog-v1")
     throw new Error(`Unsupported Canvas catalog format: ${catalog.format}`);
-  const symbols = [...catalog.symbols].sort((a, b) => a.symbolId.localeCompare(b.symbolId, "en"));
+  // Project only the scheduled geometry and electrical names consumed by the adapter.
+  const electrical = new Set(["nmos", "pmos", "npn", "pnp", "resistor", "capacitor",
+    "current-source", "voltage-source", "pulse-voltage-source", "voltage-controlled-switch"]);
+  const symbols = catalog.symbols.map(({symbolId, name, defaultVariantId, bounds, pins, variants, parameters}) => ({
+    symbolId, name, defaultVariantId, bounds, pins, variants,
+    parameters: electrical.has(symbolId) ? (parameters ?? []).map(({name}) => ({name})) : [],
+  })).sort((a, b) => a.symbolId.localeCompare(b.symbolId, "en"));
   const header = { format: "virtuoso-to-canvas.canvas-symbols.v1",
-    generatedFrom: { canvasMcp: mcp.version, resource: uri, catalog: catalog.catalog } };
+    generatedFrom: { canvasMcp: mcp.version, resource: uri } };
   const text = JSON.stringify(header, null, 2).replace(/\n}$/, ",\n") +
-    `  "primitives": ${JSON.stringify(catalog.primitives)},\n  "symbols": [\n` +
+    `  "primitives": [],\n  "symbols": [\n` +
     symbols.map((symbol) => "    " + JSON.stringify(symbol)).join(",\n") + "\n  ]\n}\n";
   JSON.parse(text);
   await writeFile(output, text);
