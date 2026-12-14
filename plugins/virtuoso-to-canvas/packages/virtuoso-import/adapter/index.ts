@@ -264,6 +264,14 @@ export async function convertDesign(
     throw new BackendError('LEGACY_OPTION_UNSUPPORTED','disabledInstances=omit requires the current mappings.json format');
   const mappings =
     projection?.mappings ?? resolveMappings(inventory, packageInput, catalog);
+  // The drawing engine anchors every formal marker on the Canvas port contact P.
+  const markers = new Set(snapshot.terminals.flatMap(t => t.pins.map(p => p.instanceId)));
+  for (const instance of snapshot.instances) {
+    if (markers.has(instance.id) && mappings.get(instance.id)?.symbol !== "port")
+      throw new BackendError("PORT_MAPPING_REQUIRED",
+        `convert needs an explicit port mapping for ${instance.library}/${instance.cell} (${instance.id}). ` +
+        "Map the marker terminal to Canvas port pin P in mappings.json and retry.");
+  }
   const scaleFit = requestedScale === "auto" ? estimateSourceScale(snapshot, mappings, table.symbols) : undefined;
   const scale = requestedScale === "auto" ? scaleFit!.scale : requestedScale;
   const boxes=createGenericBoxes(snapshot,mappings,scale,projection?.unmappedInstances);

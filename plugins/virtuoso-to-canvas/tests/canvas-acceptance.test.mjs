@@ -16,6 +16,18 @@ const builtin = JSON.parse(await fs.readFile(new URL('../rules/builtin/mappings.
 const convert = (source, options = {}) =>
   convertDesign(source, prepareMappings(source, builtin, catalog).settings, {runtime, ...options});
 
+test('an unmapped port marker identifies the master and the required contact before drawing', async () => {
+  const source = commonSource();
+  const marker = source.instances.find(i => i.id === 'PIN_IN');
+  marker.cell = 'iopin';
+  marker.view = 'symbolr';
+  await assert.rejects(convert(source), error => {
+    assert.equal(error.code, 'PORT_MAPPING_REQUIRED');
+    assert.match(error.message, /basic\/iopin .*PIN_IN.*port pin P.*mappings.json/);
+    return true;
+  });
+});
+
 // Supply markers appear as `<Net>.<pin>`; devices and Cell Pins by their names.
 const cases = [
   {name: 'resistor pair', source: fixture, devices: {R1: 'resistor', R2: 'resistor'}, ports: ['VIN', 'VIN'],
