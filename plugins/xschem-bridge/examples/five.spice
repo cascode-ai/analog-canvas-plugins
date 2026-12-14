@@ -1,0 +1,14 @@
+**.subckt five plus inp inm bias out minus
+*.iopin plus
+*.ipin inp
+*.ipin inm
+*.ipin bias
+*.opin out
+*.iopin minus
+XP1 mirror mirror plus plus sky130_fd_pr__pfet_01v8 l=0.8 w=24 nf=4
+XP2 out mirror plus plus sky130_fd_pr__pfet_01v8 l=0.8 w=24 nf=4
+XN1 mirror inp tail minus sky130_fd_pr__nfet_01v8 l=1 w=12
+XN2 out inm tail minus sky130_fd_pr__nfet_01v8 l=1 w=12
+XT tail bias minus minus sky130_fd_pr__nfet_01v8 l=1 w=25
+**.ends
+.end
