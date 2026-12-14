@@ -1,0 +1,8 @@
+**.subckt lowpass src out ref
+*.ipin src
+*.opin out
+*.iopin ref
+R1 src out 10k
+C1 out ref 10n
+**.ends
+.end

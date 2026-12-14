@@ -1,0 +1,15 @@
+{
+  "id": "xschem-bridge",
+  "name": "xschem bridge",
+  "description": "Converts wired scalar xschem Cells and native SPICE to editable Canvas Projects and exports schematics through EDA Source.",
+  "kind": "tool",
+  "runsIn": "Node.js 24, local Canvas MCP and xschem 3.4.4 on Linux",
+  "worksWith": { "project-file": "89", "agent-api": "3.0", "eda-source": "2" },
+  "maintainers": ["chenzc24"],
+  "version": "0.1.0-rc.1",
+  "build": {
+    "runtime": "node",
+    "test": "node --test tests/bridge.test.mjs",
+    "files": ["bridge.mjs", "canvas.mjs", "drawing.mjs", "export.mjs", "spice.mjs", "examples", "tests", "HANDOVER.md"]
+  }
+}

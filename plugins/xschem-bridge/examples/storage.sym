@@ -1,0 +1,17 @@
+v {xschem version=3.4.4 file_version=1.2}
+G {}
+K {type=capacitor
+format="@name @pinlist @value"
+template="name=C1 value=10n"}
+V {}
+S {}
+E {}
+L 4 0 -20 0 -12 {}
+L 4 0 12 0 20 {}
+L 4 0 -12 0 -4 {}
+L 4 0 4 0 12 {}
+L 4 -10 -4 10 -4 {}
+L 4 -10 4 10 4 {}
+B 5 -1 -21 1 -19 {name=P dir=inout}
+B 5 -1 19 1 21 {name=N dir=inout}
+T {@value} 10 -5 0 0 0.2 0.2 {}

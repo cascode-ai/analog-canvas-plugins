@@ -1,0 +1,18 @@
+**.subckt wrapper supply signal result low
+*.iopin supply
+*.ipin signal
+*.opin result
+*.iopin low
+XA supply signal result low amp
+**.ends
+
+.subckt amp vdd vin vout vss
+*.iopin vdd
+*.ipin vin
+*.opin vout
+*.iopin vss
+R1 vdd vout 20k
+X1 vout vin vss vss sky130_fd_pr__nfet_01v8 l=1 w=10
+.ends
+
+.end

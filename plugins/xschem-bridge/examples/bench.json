@@ -1,0 +1,31 @@
+[
+  {
+    "id": "filter",
+    "name": "AC response",
+    "version": 4,
+    "input": {
+      "kind": "source",
+      "entry": "run.cir",
+      "configPath": "experiment.json",
+      "files": [
+        {
+          "path": "run.cir",
+          "text": "Filter\n* @spec gain range -2 -1 unit=dB\n.include \"circuit.spice\"\nV1 src 0 AC 1\nXDUT src out 0 lowpass\n.control\nac dec 10 1 1e6\nlet magdb = db(v(out))\nmeas ac gain find magdb at=1000\n.endc\n.end\n"
+        },
+        {
+          "path": "experiment.json",
+          "text": "{\"version\":2}\n"
+        }
+      ],
+      "circuitBindings": [
+        {
+          "id": "dut",
+          "path": "circuit.spice",
+          "documentId": "lowpass",
+          "emission": "subcircuit"
+        }
+      ],
+      "dependencies": []
+    }
+  }
+]
