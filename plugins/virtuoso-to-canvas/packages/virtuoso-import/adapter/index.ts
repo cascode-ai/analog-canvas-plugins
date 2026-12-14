@@ -60,9 +60,9 @@ export interface ConversionResult {
   svg: string | null;
 }
 interface CanvasSymbolTable {
-  generatedFrom: {canvasMcp: string; catalog: {id: string; version: number}};
+  generatedFrom: {canvasMcp: string};
   primitives: Array<{id: string}>;
-  symbols: Array<{symbolId: string; name: string; category: string; defaultVariantId: string | null;
+  symbols: Array<{symbolId: string; name: string; defaultVariantId: string | null;
     pins: Array<{name: string; at: {x: number; y: number}; direction: string}>;
     parameters?: Array<{name: string}>;
     variants: Array<{id: string; bounds?:{x:number; y:number; width:number; height:number}; hiddenPinNames?:string[]; auxiliaryPins?: Array<{name: string}>}>}>;
@@ -105,12 +105,12 @@ export async function loadFullCatalog(runtime: Runtime) {
   const convertible = await loadCatalog(runtime);
   const symbols = table.symbols.map(entry => {
     const mapping = convertible.find(s => s.id === entry.symbolId);
-    return { id: entry.symbolId, name: entry.name, category: entry.category,
+    return { id: entry.symbolId, name: entry.name, category: mapping ? "mapping" : "reference",
       pins: entry.pins.map(p => p.name),
       conversion: mapping ? 'supported' : ['named-ground', 'vdd-port'].includes(entry.symbolId) ? 'automatic-marker-only' : 'not-implemented',
       mappingParameters: mapping?.parameters ?? [] };
   });
-  return { library: { id: table.generatedFrom.catalog.id, version: table.generatedFrom.catalog.version },
+  return { library: { id: "razavi-symbols", version: 1 },
     canvasMcp: table.generatedFrom.canvasMcp, symbols,
     semanticPrimitives: table.primitives, genericBox: { supported: true } };
 }
@@ -489,7 +489,7 @@ export async function convertDesign(
       warnings,
       resultStatus: status,
       warningSummary,
-      backendVersion: "0.2.1",
+      backendVersion: "0.2.2",
       engine: "isolated-python-compatibility",
       projectFileVersion: check ? check.project.schemaVersion : written.schemaVersion,
       canvasCheck: check ? {canvasMcp: options.canvas!.version, status: "passed"} :
