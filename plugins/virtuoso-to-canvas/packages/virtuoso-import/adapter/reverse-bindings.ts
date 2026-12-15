@@ -241,7 +241,7 @@ export function readReverseBindings(input: unknown, catalog: CatalogPins = []) {
 }
 
 const eda = z.looseObject({
-  schema: z.literal("analog-canvas-eda-source-v2"),
+  schema: z.literal("analog-canvas-eda-source-v3"),
   circuits: z
     .array(
       z.looseObject({
@@ -268,7 +268,7 @@ const eda = z.looseObject({
 type BindingReport = ReturnType<typeof readReverseBindings>;
 type Resolved = BindingReport["documents"][number]["resolved"][number];
 
-// The device classes eda-source v2 writes with their class terminals; a
+// The device classes the v3 projection writes with their class terminals; a
 // subcircuit call is checked against what it calls instead.
 const edaClasses = new Set(["mos", "resistor", "capacitor", "inductor", "voltage-source", "current-source"]);
 type ProjectedDevice = z.infer<typeof eda>["circuits"][number]["instances"][number];

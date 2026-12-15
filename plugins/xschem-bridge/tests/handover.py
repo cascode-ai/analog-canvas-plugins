@@ -9,8 +9,8 @@ import time
 from native import bridge, load, replay
 
 PINS = {
-    "0.17.135": "a34ef41bf3b109ffd0d91e34122056972727faafa45e7f9797c28cad333bf8a9",
     "0.17.164": "70169dab0ee9b35ab3a7a6e1da7eeec3ac27d8c54151400ec35e307a6070010f",
+    "0.17.167": "032424474cdde4186335e67c63082c3893a11de11b34b2bb4536eaf1802045af",
 }
 
 
@@ -39,8 +39,8 @@ def main(old, newer, out):
     start = time.monotonic()
     out.mkdir()
     records = {}
-    for label, base, version in [("baseline", old, "0.17.135"), ("upgrade", newer, "0.17.164"),
-                                 ("restore", old, "0.17.135")]:
+    for label, base, version in [("baseline", old, "0.17.164"), ("upgrade", newer, "0.17.167"),
+                                 ("restore", old, "0.17.164")]:
         phase = out / label
         phase.mkdir()
         interfaces = select(base, phase / "runtime", version)
@@ -54,10 +54,8 @@ def main(old, newer, out):
             bridge("export", original, "--bench", phase / "legacy")
             bridge("compare", phase / "legacy/canvas.spi", phase / "lowpass/source/canvas.spi")
         else:
-            log = bridge("export", upgraded, "--bench", phase / "refused", fail=True)
-            if "schemaVersion must be between 24 and 89" not in log:
-                raise RuntimeError(log)
-            records["refusal"] = log.splitlines()[0]
+            bridge("export", upgraded, "--bench", phase / "returned")
+            bridge("compare", phase / "returned/canvas.spi", phase / "lowpass/source/canvas.spi")
             bridge("export", original, "--bench", phase / "recovered")
             bridge("compare", phase / "recovered/canvas.spi", phase / "lowpass/source/canvas.spi")
         print(label, version, entry["gainDb"], flush=True)

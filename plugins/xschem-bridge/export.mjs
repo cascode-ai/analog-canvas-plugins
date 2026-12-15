@@ -67,16 +67,14 @@ export function emit(dir, {circuits,spice}) {
   const symbols = new Map()
   let serial = 0
   const geometry = []
-  for (const {cellName,instances,ports,sourceGeometry:g,omittedResidualNets} of circuits) {
+  for (const {cellName,instances,ports,sourceGeometry:g} of circuits) {
     const cell = cells.get(name(cellName))
     assert.deepEqual(ports.map(p => p.name), cell.ports)
     assert.deepEqual(instances.map(i => i.reference).sort(), [...cell.devices.keys()].sort())
     assert(!['ipin','opin','iopin','lab_pin'].includes(cellName) && !cellName.startsWith('ac_part_'),
       'Reserved symbol name ' + cellName)
-    assert(!omittedResidualNets.length && !g.contacts.length && !g.logicalOnlyGroups &&
-      !g.omittedResidualMarkers.length && !g.localBulkLabels.length && !g.annotationStubs.length &&
-      !g.omittedDrawing.length && !g.logicalOnlyPorts.length && !g.localBulkShorts.length &&
-      g.routes.length === g.sourceRouteCount, 'Unsupported or incomplete EDA geometry')
+    assert(!g.contacts.length && !g.unrouted.length && !g.internalNetMarkers.length &&
+      !g.omittedDrawing.length, 'Unsupported or incomplete EDA geometry')
     const lines = [header + 'K {}','V {}','S {}','E {}']
     const named = new Set()
     function component(sym, item, args, reverse = false) {
