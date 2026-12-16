@@ -115,12 +115,31 @@ def verified_occurrences(envelope, parts, defaults, externals, location):
     return result
 
 
+# The released 0.17.167 engine exposes v3 through local MCP. New engines
+# project the parsed Project directly without a public file tool.
+PROJECT_CELL = r'''
+import {readFileSync, writeFileSync} from 'node:fs'
+import {pathToFileURL} from 'node:url'
+const [workspace, id, output] = process.argv.slice(1)
+const engine = await import(pathToFileURL(process.env.ANALOG_CANVAS_HEADLESS))
+if (!engine.projectCellForPlugin) process.exit(78)
+const project = engine.parseProject(readFileSync(workspace + '/project.icproj.json','utf8'))
+const result = engine.projectCellForPlugin(project,id)
+if (result.status !== 'ready') throw Error(JSON.stringify(result.diagnostics))
+writeFileSync(output, JSON.stringify(result.source), {flag:'wx'})
+'''
+
+
 def export_project_cell(mcp, workspace, doc_id, output):
     try:
         result = subprocess.run(
-            ["node", str(mcp), "--local", str(workspace), "--http", "export_file"],
-            input=json.dumps({"artifact": "eda-source-v3", "documentId": doc_id, "outputPath": str(output)}),
-            encoding="utf-8", errors="replace", capture_output=True, timeout=180, check=False)
+            ["node", "--input-type=module", "-e", PROJECT_CELL, "--", str(workspace), doc_id, str(output)],
+            encoding="utf-8", capture_output=True, timeout=180)
+        if result.returncode == 78:
+            result = subprocess.run(
+                ["node", str(mcp), "--local", str(workspace), "--http", "export_file"],
+                input=json.dumps({"artifact": "eda-source-v3", "documentId": doc_id, "outputPath": str(output)}),
+                encoding="utf-8", errors="replace", capture_output=True, timeout=180, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ValueError(f"{doc_id}: could not run the Canvas MCP exporter: {error}") from error
     if result.returncode or not output.is_file():

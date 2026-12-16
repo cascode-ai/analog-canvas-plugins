@@ -6,7 +6,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { runLocal } from "../dist/packages/canvas-local/index.js";
 import { nativeExample } from "./native-fixture.mjs";
-import { canvas, reopenProject, root, withCanvas } from "./canvas.mjs";
+import { canvas, projectCell, reopenProject, root, withCanvas } from "./canvas.mjs";
 import { nativePortOrientation } from "../dist/packages/virtuoso-import/adapter/native-snapshot.js";
 import { readNativeConnectivity } from "../dist/packages/virtuoso-import/core/index.js";
 
@@ -206,15 +206,8 @@ for (const prefix of ["L", "R"]) {
   test(`electrical export of the reopened ${prefix} resistor array`, async (t) => {
     const { dir, out, project } = await convertArray(t, prefix);
     const outputPath = path.join(dir, "source-v3.json");
-    const calls = [{ tool: "netlist_code", args: { action: "read", format: "spice" } }];
-    // 0.17.135 only exports v2. Start the v3 control at a verified MCP release.
-    if (canvas.version.localeCompare("0.17.162", "en", { numeric: true }) >= 0) {
-      calls.push({
-        tool: "export_file",
-        args: { artifact: "eda-source-v3", documentId: project.topDocumentId, outputPath },
-      });
-    }
-    const [spice, eda] = await runLocal(canvas, out, calls);
+    const [spice] = await runLocal(canvas, out, [{ tool: "netlist_code", args: { action: "read", format: "spice" } }]);
+    const projection = await projectCell(out, project, outputPath);
     assert.ok(spice.ok, JSON.stringify(spice.value));
     const { netlist } = spice.value;
     if (prefix === "L") {
@@ -224,12 +217,9 @@ for (const prefix of ["L", "R"]) {
       assert.deepEqual(errors.map((d) => d.code), ["WRONG_REFERENCE_PREFIX", "WRONG_REFERENCE_PREFIX"]);
       for (const reference of ["L0", "L1"])
         assert.ok(errors.some((d) => d.message.includes(reference)));
-      if (eda) {
-        assert.equal(eda.ok, false);
-        assert.equal(eda.value.error.code, "EDA_SOURCE_UNSUPPORTED");
-        assert.match(eda.value.error.message, /WRONG_REFERENCE_PREFIX/);
-        await assert.rejects(fs.access(outputPath), { code: "ENOENT" });
-      }
+      assert.equal(projection.status, "blocked");
+      assert.match(JSON.stringify(projection.diagnostics), /WRONG_REFERENCE_PREFIX/);
+      await assert.rejects(fs.access(outputPath), { code: "ENOENT" });
       return;
     }
 
@@ -240,9 +230,8 @@ for (const prefix of ["L", "R"]) {
       "R1 CLK REF {Rbias}",
       ".ends resistor_example",
     ]);
-    if (!eda) return;
-    assert.ok(eda.ok, JSON.stringify(eda.value));
-    const source = JSON.parse(await fs.readFile(outputPath, "utf8"));
+    assert.equal(projection.status, "ready", JSON.stringify(projection.diagnostics));
+    const source = projection.source;
     assert.equal(source.schema, "analog-canvas-eda-source-v3");
     const [cell] = source.circuits;
     assert.equal(cell.sourceDocumentId, project.topDocumentId);

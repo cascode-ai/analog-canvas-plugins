@@ -39,14 +39,14 @@ def process_map():
             }}}}
 
 
-def prepare_cli(root, parent, child, mapping):
-    paths = {name: root / f"{name}.json" for name in ("parent", "child", "map")}
-    for name, value in (("parent", parent), ("child", child), ("map", mapping)):
-        paths[name].write_text(json.dumps(value), encoding="utf-8")
-    return subprocess.run([sys.executable, str(ROOT.parent / "prepare.py"),
-                           "--input", str(paths["parent"]), "--input", str(paths["child"]),
-                           "--process-map", str(paths["map"]), "--process", "demo",
-                           "--output", str(root / "bundle")], capture_output=True, text=True)
+def prepare_cells(root, parent, child, mapping):
+    from prepare import write_bundle
+    try:
+        manifest = prepare_v3_manifest(assemble(parent, child), {})
+        write_bundle(manifest, mapping, "demo", root / "bundle", None)
+        return subprocess.CompletedProcess([], 0, stderr="")
+    except ValueError as error:
+        return subprocess.CompletedProcess([], 2, stderr=str(error))
 
 
 def route_endpoint(row, member=None):
@@ -64,12 +64,12 @@ class EdaSourceV3Test(unittest.TestCase):
     def setUp(self):
         self.parent, self.child = fixture("parent"), fixture("child")
 
-    def test_prepare_cli_orders_parent_last_and_maps_bits_by_formal_id(self):
+    def test_prepare_cells_orders_parent_last_and_maps_bits_by_formal_id(self):
         # A reordered extraction row must not change the child's declared port order.
         cell(self.parent)["instances"][0]["nodes"].reverse()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            run = prepare_cli(root, self.parent, self.child, process_map())
+            run = prepare_cells(root, self.parent, self.child, process_map())
             self.assertEqual(run.returncode, 0, run.stderr)
             manifest = json.loads((root / "bundle/schematic.json").read_text(encoding="utf-8"))
             report = json.loads((root / "bundle/preflight.json").read_text(encoding="utf-8"))
@@ -102,7 +102,7 @@ class EdaSourceV3Test(unittest.TestCase):
         for source, mapping, path, problem in cases:
             with self.subTest(problem=problem), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
-                run = prepare_cli(root, source, self.child, mapping)
+                run = prepare_cells(root, source, self.child, mapping)
                 self.assertEqual(run.returncode, 2)
                 self.assertIn(path, run.stderr)
                 self.assertIn(problem, run.stderr)
@@ -171,7 +171,7 @@ class EdaSourceV3Test(unittest.TestCase):
                                   "steps": [{"kind": "junction", "junctionId": "marker:power", "sourcePoint": stop}]})
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            run = prepare_cli(root, self.parent, self.child, process_map())
+            run = prepare_cells(root, self.parent, self.child, process_map())
             self.assertEqual(run.returncode, 0, run.stderr)
             manifest = json.loads((root / "bundle/schematic.json").read_text(encoding="utf-8"))
         parent = manifest["circuits"][1]
@@ -209,7 +209,7 @@ class EdaSourceV3Test(unittest.TestCase):
         cfg["processes"]["demo"]["devices"]["subcircuit:vector_child"]["pinOffsets"].update(P=[50, 0], Q=[0, 50])
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            run = prepare_cli(root, self.parent, self.child, cfg)
+            run = prepare_cells(root, self.parent, self.child, cfg)
             self.assertEqual(run.returncode, 0, run.stderr)
             manifest = json.loads((root / "bundle/schematic.json").read_text(encoding="utf-8"))
         parent = manifest["circuits"][1]

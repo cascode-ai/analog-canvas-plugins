@@ -49,6 +49,7 @@ async function convert(args, work) {
   } else {
     assert(mode === 'export' && (rest.length === 1 || (rest.length === 2 && rest[0] === '--bench')),
       usage)
+    assert(input.endsWith('.icproj.json'), 'Expected a .icproj.json Project')
     project = json(input)
     for (const doc of project.documents) {
       assert(!doc.connections?.unrouted?.length, 'Route all connections before export')
@@ -68,7 +69,6 @@ async function convert(args, work) {
     }
   }
   writeFileSync(join(output,'canvas.spi'),result.spice)
-  save(join(output,'eda.json'),{schema:'analog-canvas-eda-source-v2',circuits:result.circuits})
   save(join(output,'report.json'),{
     mcp:json(join(dirname(process.env.CANVAS_MCP),'..','package.json')).version,
     projectVersion:project.schemaVersion, checks:result.checks, geometry

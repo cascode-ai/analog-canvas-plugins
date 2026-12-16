@@ -1,5 +1,4 @@
 {
-  "schema": "analog-canvas-eda-source-v2",
   "circuits": [
     {
       "cellName": "ota",

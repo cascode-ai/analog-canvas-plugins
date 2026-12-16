@@ -1,10 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fixture } from "./fixture.mjs";
-import { canvas, root, withCanvas } from "./canvas.mjs";
+import { canvas, root, withCanvas, projectCell } from "./canvas.mjs";
 import { convertDesign, convertNativeSnapshot } from "../dist/packages/virtuoso-import/adapter/index.js";
 import { checkBridgeDeviceKeys, readReverseBindings } from "../dist/packages/virtuoso-import/adapter/reverse-bindings.js";
-import { runLocal } from "../dist/packages/canvas-local/index.js";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -156,12 +155,10 @@ test("Canvas's eda-source of the converted cells keys each OA master by its subc
   try {
     await writeFile(path.join(workspace, "project.icproj.json"), JSON.stringify(project));
     const outputPath = path.join(workspace, "cell.eda-source.json");
-    const [exported] = await runLocal(canvas, workspace, [
-      { tool: "export_file", args: { artifact: "eda-source", documentId: project.topDocumentId, outputPath } },
-    ]);
-    assert.equal(exported.ok, true, JSON.stringify(exported.value));
+    const projected = await projectCell(workspace, project, outputPath);
+    assert.equal(projected.status, "ready", JSON.stringify(projected.diagnostics));
     const report = readReverseBindings(project);
-    const keys = checkBridgeDeviceKeys(report, JSON.parse(await readFile(outputPath, "utf8")));
+    const keys = checkBridgeDeviceKeys(report, projected.source);
     assert.equal(keys.deviceKeysCompatible, true, JSON.stringify(keys.unresolved));
     const source = new Map(report.documents[0].resolved.map((r) => [r.instanceId, r.sourceInstanceId]));
     const master = (m) => m.library + "/" + m.cell + "/" + m.view;
@@ -175,7 +172,7 @@ test("Canvas's eda-source of the converted cells keys each OA master by its subc
       { D: "D", CP: "CP", Q: "Q", VDD: "VDD", VSS: "VSS" });
     assert.deepEqual(keys.conflicts, []);
     // A call of another declaration than the Project instance's keys nothing.
-    const stale = JSON.parse(await readFile(outputPath, "utf8"));
+    const stale = structuredClone(projected.source);
     stale.circuits[0].instances[0].sourceSubcircuit.definitionId = "box-from-another-export";
     const refused = checkBridgeDeviceKeys(report, stale);
     assert.equal(refused.deviceKeysCompatible, false);

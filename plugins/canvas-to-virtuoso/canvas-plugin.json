@@ -5,7 +5,7 @@
   "kind": "tool",
   "runsIn": "Linux command line with Python 3.9–3.13 and a configured Virtuoso Bridge session",
   "worksWith": {
-    "eda-source": "2"
+    "project-file": "93", "eda-source": "3"
   },
   "maintainers": [
     "chenzc24",

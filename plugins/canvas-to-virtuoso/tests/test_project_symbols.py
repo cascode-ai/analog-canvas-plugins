@@ -6,14 +6,14 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-from build_project_symbols import readback_offsets
+from build_project_symbols import readback_offsets, symbol_plan, emit_create, emit_readback
 
 
 PLUGIN = Path(__file__).resolve().parents[1]
 
 
 class SymbolCompilerTest(unittest.TestCase):
-    def test_public_command_writes_new_cell_and_independent_readback_programs(self):
+    def test_symbol_plan_writes_new_cell_and_independent_readback_programs(self):
         members = [{"id": "lo", "name": "B<0>"}, {"id": "hi", "name": "B<1>"}]
         port = {"id": "b", "name": "B<0:1>", "direction": "input"}
         drawing = {"viewBox": {"x": -2, "y": -2, "width": 4, "height": 4},
@@ -30,22 +30,18 @@ class SymbolCompilerTest(unittest.TestCase):
             "sourceDocumentId": "child", "cellName": "custom", "ports": [{**port, "members": members}]}]}
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            for name, value in (("project.json", project), ("child.json", projection)):
-                (root / name).write_text(json.dumps(value))
-            command = [sys.executable, str(PLUGIN / "build_project_symbols.py"), "project.json",
-                       "--eda", "child.json", "--library", "scratch", "--grid-unit", "0.5",
-                       "--source-scale-in-grid-units", "2", "--out", "symbols"]
-            subprocess.run(command, cwd=root, check=True, capture_output=True)
+            plan = symbol_plan(project, {"child": projection["circuits"][0]}, "scratch", 0.5, 2, json.dumps(project).encode())
             stage = root / "symbols"
+            stage.mkdir()
+            (stage / "create-project-symbols.il").write_text(emit_create(plan))
+            (stage / "read-project-symbols.il").write_text(emit_readback(plan))
             create = (stage / "create-project-symbols.il").read_text()
             self.assertLess(create.index("Target child Cell already exists"), create.index("dbOpenCellViewByType"))
             self.assertIn("CDF terminal order changed", (stage / "read-project-symbols.il").read_text())
             log = "VB_PROJECT_PIN custom|B<0:1>|2|1|(B<0> B<1>)"
             (root / "reopen.log").write_text(log)
-            subprocess.run(command + ["--plan-only", "--readback-log", "reopen.log"], cwd=root, check=True,
-                           capture_output=True)
-            self.assertEqual(json.loads((stage / "child-pin-offsets.json").read_text()), {"custom": {"B<0:1>": [4, 2]}})
-            plan = json.loads((stage / "child-symbols.plan.json").read_text())
+            self.assertEqual(readback_offsets(plan, log), {"custom": {"B<0:1>": [4, 2]}})
+
             for x in ("3", "nan", "inf"):
                 with self.subTest(x=x), self.assertRaisesRegex(ValueError, "position differs"):
                     readback_offsets(plan, log.replace("|2|", f"|{x}|"))

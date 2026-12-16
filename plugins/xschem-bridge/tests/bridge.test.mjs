@@ -38,6 +38,7 @@ for (const top of ['wrapper','five','lowpass']) test('pinned MCP ' + top, t => {
   const exported = join(root,'export')
   cli('import',source+'.sch',source+'.spice',...(bench ? ['examples/bench.json'] : []),imported)
   const file = join(imported,'project.icproj.json')
+  assert.throws(() => readFileSync(join(imported,'eda.json')), {code:'ENOENT'})
   const project = json(file)
   assert.equal(project.documents.length,top === 'wrapper' ? 2 : 1)
   for (const d of project.documents) {
