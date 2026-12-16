@@ -12,7 +12,7 @@
   "maintainers": [
     "chenzc24"
   ],
-  "version": "0.2.2",
+  "version": "0.3.0",
   "build": {
     "runtime": "node",
     "build": "npm ci --no-audit --no-fund && npm run build",

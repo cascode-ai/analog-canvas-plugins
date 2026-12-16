@@ -12,7 +12,7 @@ The bundle includes the pinned Bridge and dependency wheels for x86-64 Linux
 (manylinux2014-compatible, CPython 3.9 through 3.13). Using Python with venv and pip:
 
 ```sh
-python3 -m zipfile -e canvas-to-virtuoso-0.2.0-rc.2.zip .
+python3 -m zipfile -e canvas-to-virtuoso-0.2.0-rc.3.zip .
 cd canvas-to-virtuoso
 python3 -m venv .venv
 .venv/bin/python -m pip install --no-index --find-links wheelhouse virtuoso-bridge==1.0.0
