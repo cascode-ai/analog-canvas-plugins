@@ -1,4 +1,4 @@
-# Drawing controls in 0.3.0
+# Drawing controls in 0.2.2
 
 These four interoperability examples use the synthetic terminal lists and parameter names in the plugin tests. Reconstruct them from the following inputs and the corresponding Canvas pin names. No user snapshots, foundry files, process models or site rules are required.
 
