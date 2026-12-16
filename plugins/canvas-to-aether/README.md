@@ -8,7 +8,7 @@ Download `canvas-to-aether-<version>.zip` and `SHA256SUMS.txt` from the same rel
 
 ```sh
 sha256sum -c SHA256SUMS.txt
-python3 -m zipfile -e canvas-to-aether-0.2.0-rc.1.zip .
+python3 -m zipfile -e canvas-to-aether-0.2.0-rc.2.zip .
 cd canvas-to-aether
 ```
 

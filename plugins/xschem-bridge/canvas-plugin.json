@@ -6,7 +6,7 @@
   "runsIn": "Node.js 24, local Canvas MCP and xschem 3.4.4 on Linux",
   "worksWith": { "project-file": "93", "agent-api": "3.0", "eda-source": "3" },
   "maintainers": ["chenzc24"],
-  "version": "0.1.0-rc.1",
+  "version": "0.1.0-rc.2",
   "build": {
     "runtime": "node",
     "test": "node --test tests/bridge.test.mjs",

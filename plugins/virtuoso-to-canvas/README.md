@@ -53,7 +53,7 @@ Use the original Project for reverse preparation in Canvas to Virtuoso. The plug
 
 ## Upgrade and rollback
 
-Version 0.2.2 narrows the [default drawing rules](docs/mapping-scope.md) to four synthetic controls. Check the exact master and pin names before converting. Supply authorized personal mappings for other devices. For PORT_MAPPING_REQUIRED, map the indicated marker to the port symbol and its terminal to pin P in mappings.json, then retry. Review any automatic boxes before electrical export. The [component library notice](docs/library.md) covers the generated tables. Code remains MIT.
+The [default drawing rules](docs/mapping-scope.md) cover four synthetic controls. Check the exact master and pin names before converting. Supply authorized personal mappings for other devices. For PORT_MAPPING_REQUIRED, map the indicated marker to the port symbol and its terminal to pin P in mappings.json, then retry. Review any automatic boxes before electrical export. The [component library notice](docs/library.md) covers the generated tables. Code remains MIT.
 
 Keep the previous directory, personal settings, mapping files and input Project together as a backup. Verify the new ZIP in an empty staging directory, set VC_ROOT to the new directory and run the help check below. Start with a copy of a known snapshot and inspect report.json. On failure keep the diagnostics, restore the previous VC_ROOT and matching settings, then reopen the original Project. Never unpack over an existing install or edit the schema number to force compatibility.
 
@@ -77,7 +77,7 @@ without network access.
    `/tools/virtuoso-to-canvas` directory.
 
    ```sh
-   unzip virtuoso-to-canvas-0.2.2.zip -d /tools
+   unzip virtuoso-to-canvas-0.3.0.zip -d /tools
    ```
 
 3. Check the runtimes. The converter needs Node.js 24 or newer and Python 3.9 or

@@ -6,7 +6,7 @@
   "runsIn": "Python 3.9+, Node.js 24 for Project export, and licensed PyAether for native import",
   "worksWith": { "agent-api": "3.0", "project-file": "93", "eda-source": "3" },
   "maintainers": ["chenzc24"],
-  "version": "0.2.0-rc.1",
+  "version": "0.2.0-rc.2",
   "build": {
     "runtime": "python",
     "test": "python -B -m unittest discover -s tests && python -B tests/released_export.py",
