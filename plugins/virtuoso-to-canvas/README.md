@@ -49,15 +49,15 @@ node dist/packages/cli/src/main.js reverse-bindings edited.icproj.json --out bin
 
 `bindings/reverse-bindings.json` lists each current instance by Cell ID and instance ID. A resolved entry gives the original OA library, cell, view, scalar member and pin aliases beside the current Canvas reference, placement, parameters and electrical target. The command checks the embedded Cell snapshot checksum and compares the saved identity to the live Project. Added parts require a new mapping. Removed parts are listed separately. Replacing a symbol or target, renaming an external declaration or changing a port marker's direction invalidates its previous mapping.
 
-Pass `--eda-source source.json` with Canvas's eda-source export of the same Cell (`analog-canvas-eda-source-v2`, Canvas MCP 0.17.131 or newer: File › Export › EDA Source… or `export_file` with `artifact: "eda-source"`). The optional `bridge` result checks the projected device class, MOS polarity, invocation kind and target name, or the subcircuit a call names, against the current Project before checking whether each Bridge device key can select one OA master and pin map across the included Cells. An unverified class or target is listed under `unresolved`. canvas-to-virtuoso chooses MOS targets by kind, a subcircuit call by `subcircuit:<name>` and other devices by class, so a standard cell's key gives back its original OA master. Read the `conflicts` and `unresolved` lists before preparing a native import. The target PDK still supplies its pin offsets and parameter mapping.
+Use the original Project for reverse preparation in Canvas to Virtuoso. The plugin checks its embedded occurrence records.
 
 ## Upgrade and rollback
 
-Version 0.2.2 narrows the [default drawing rules](docs/mapping-scope.md) to four synthetic controls. Check the exact master and pin names before converting. Supply authorized personal mappings for other devices. For PORT_MAPPING_REQUIRED, map the indicated marker to the port symbol and its terminal to pin P in mappings.json, then retry. Review any automatic boxes before electrical export. The [component library notice](docs/library.md) covers the generated tables. Code remains MIT.
+The [default drawing rules](docs/mapping-scope.md) cover four synthetic controls. Check the exact master and pin names before converting. Supply authorized personal mappings for other devices. For PORT_MAPPING_REQUIRED, map the indicated marker to the port symbol and its terminal to pin P in mappings.json, then retry. Review any automatic boxes before electrical export. The [component library notice](docs/library.md) covers the generated tables. Code remains MIT.
 
 Keep the previous directory, personal settings, mapping files and input Project together as a backup. Verify the new ZIP in an empty staging directory, set VC_ROOT to the new directory and run the help check below. Start with a copy of a known snapshot and inspect report.json. On failure keep the diagnostics, restore the previous VC_ROOT and matching settings, then reopen the original Project. Never unpack over an existing install or edit the schema number to force compatibility.
 
-The repository pin 0.17.135 writes schema 89. MCP 0.17.164 writes schema 93. The published 0.2.1 converter is a rollback option for schema 89 only. A successful conversion does not guarantee export. If a resistor array has an L prefix, SPICE and EDA Source v3 can reject it with WRONG_REFERENCE_PREFIX. Confirm the device class and fix the references in the source before converting again. A resistor with an R prefix is the tested control. Do not rename a real inductor as a resistor.
+The repository pin 0.17.167 writes schema 93. The published 0.2.1 converter is a rollback option for schema 89 only. A successful conversion does not guarantee export. If a resistor array has an L prefix, SPICE and EDA Source v3 can reject it with WRONG_REFERENCE_PREFIX. Confirm the device class and fix the references in the source before converting again. A resistor with an R prefix is the tested control. Do not rename a real inductor as a resistor.
 
 ## Install
 
@@ -77,7 +77,7 @@ without network access.
    `/tools/virtuoso-to-canvas` directory.
 
    ```sh
-   unzip virtuoso-to-canvas-0.2.2.zip -d /tools
+   unzip virtuoso-to-canvas-0.3.0.zip -d /tools
    ```
 
 3. Check the runtimes. The converter needs Node.js 24 or newer and Python 3.9 or

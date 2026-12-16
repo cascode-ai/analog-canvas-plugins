@@ -1,6 +1,7 @@
 """Exercise Project parameter intent through the prepare command and Bridge planner."""
 
 from copy import deepcopy
+import os
 import hashlib
 import json
 from pathlib import Path
@@ -83,9 +84,11 @@ const request = JSON.parse(readFileSync(0, "utf8"));
 const project = JSON.parse(readFileSync(join(process.argv[3], "project.icproj.json"), "utf8"));
 if (request.artifact !== "eda-source-v3" || request.documentId !== project.documents[0].id) process.exit(1);
 writeFileSync(request.outputPath, JSON.stringify(''' + json.dumps(fixture) + "));\n", encoding="utf-8")
+    engine = root / "engine.mjs"
+    engine.write_text("export {}")
     result = subprocess.run([sys.executable, str(PLUGIN / "prepare.py"), "--project", str(project_path),
                              "--canvas-mcp", str(mcp), "--process-map", str(map_path), "--process", "fixture",
-                             "--output", str(root / "bundle")], capture_output=True, text=True)
+                             "--output", str(root / "bundle")], capture_output=True, text=True, env={**os.environ, "ANALOG_CANVAS_HEADLESS": str(engine)})
     return result
 
 

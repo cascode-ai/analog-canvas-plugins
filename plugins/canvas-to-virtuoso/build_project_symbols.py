@@ -148,23 +148,24 @@ def reconcile_cdf_order(order, formals, context):
     return normalized, repaired
 
 
-def make_plan(project_file, eda_files, output_library, grid, scale, mcp=None):
+def make_plan(project_file, output_library, grid, scale, mcp):
     if not (math.isfinite(grid) and grid > 0 and math.isfinite(scale) and scale > 0):
         raise ValueError("The target grid and source-to-grid scale must be positive")
     contents = project_file.read_bytes()
     project = json.loads(contents)
-    if mcp is None:
-        v3 = input_circuits(eda_files)
-    else:
-        with TemporaryDirectory(prefix="canvas-symbols-") as directory:
-            workspace = Path(directory)
-            (workspace / "project.icproj.json").write_bytes(contents)
-            exports = []
-            for i, doc in enumerate(project["documents"]):
-                output = workspace / f"export-{i}.json"
-                export_project_cell(mcp.resolve(), workspace, doc["id"], output)
-                exports.append(output)
-            v3 = input_circuits(exports)
+    with TemporaryDirectory(prefix="canvas-symbols-") as directory:
+        workspace = Path(directory)
+        (workspace / "project.icproj.json").write_bytes(contents)
+        exports = []
+        for i, doc in enumerate(project["documents"]):
+            output = workspace / f"export-{i}.json"
+            export_project_cell(mcp.resolve(), workspace, doc["id"], output)
+            exports.append(output)
+        v3 = input_circuits(exports)
+    return symbol_plan(project, v3, output_library, grid, scale, contents)
+
+
+def symbol_plan(project, v3, output_library, grid, scale, contents):
     calls = child_calls(project)
     needed = set(calls.values())
     captured_orders = embedded_cdf_orders(project, calls)
@@ -384,9 +385,7 @@ def readback_offsets(plan, transcript):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", type=Path)
-    projections = parser.add_mutually_exclusive_group(required=True)
-    projections.add_argument("--eda", type=Path, nargs="+", help="Matching per-Cell EDA Source v3 exports")
-    projections.add_argument("--canvas-mcp", type=Path, help="Export each Cell from this Project with Canvas MCP")
+    parser.add_argument("--canvas-mcp", type=Path, required=True)
     parser.add_argument("--library", required=True)
     parser.add_argument("--grid-unit", type=float, required=True)
     parser.add_argument("--source-scale-in-grid-units", type=float, required=True)
@@ -394,7 +393,9 @@ def main():
     parser.add_argument("--plan-only", action="store_true")
     parser.add_argument("--readback-log", type=Path)
     args = parser.parse_args()
-    plan = make_plan(args.project, args.eda, args.library, args.grid_unit, args.source_scale_in_grid_units, args.canvas_mcp)
+    if not args.project.name.endswith(".icproj.json"):
+        parser.error("Expected a .icproj.json Project")
+    plan = make_plan(args.project, args.library, args.grid_unit, args.source_scale_in_grid_units, args.canvas_mcp)
     args.out.mkdir(parents=True, exist_ok=True)
     write_json(args.out / "child-symbols.plan.json", plan)
     if args.readback_log:

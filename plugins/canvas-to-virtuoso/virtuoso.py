@@ -10,7 +10,6 @@ from bridge_v3 import BRIDGE_SCHEMA_V2, hierarchy, translate
 from common import number, same_number
 from project_source import PROJECT_POLICY, stored_properties, target_master
 
-SOURCE_SCHEMA = "analog-canvas-eda-source-v2"
 
 
 def bridge_api():
@@ -52,34 +51,6 @@ def unmapped_devices(source, process_map, process):
     return None
 
 
-def _drop_redundant_port_annotations(geometry):
-    stubs = geometry.get("annotationStubs", [])
-    if not stubs:
-        return
-    annotated = {stub["annotationId"] for stub in stubs}
-    ports = {port["occurrenceId"]: port for port in geometry["portOccurrences"]}
-    drawn = {(port["name"], port["netName"]) for occurrence, port in ports.items()
-             if occurrence not in annotated and not port.get("synthesized")}
-    referenced = {endpoint.get("instanceId") for route in geometry["routes"]
-                  for endpoint in (route["start"], *route["steps"])}
-    referenced.update(endpoint.get("instanceId") for contact in geometry["contacts"]
-                      for endpoint in contact["endpoints"])
-
-    # The Bridge labels separate wire islands with their net name. A loose
-    # annotation for an existing pin must not add wire and pin geometry.
-    redundant = set()
-    for stub in stubs:
-        occurrence = stub["annotationId"]
-        port = ports.get(occurrence)
-        if (port and occurrence not in referenced and not stub.get("anchorJunctionId")
-                and stub["netName"] == port["netName"]
-                and (port["name"], port["netName"]) in drawn):
-            redundant.add(occurrence)
-    geometry["annotationStubs"] = [stub for stub in stubs if stub["annotationId"] not in redundant]
-    geometry["portOccurrences"] = [port for port in geometry["portOccurrences"]
-                                   if port["occurrenceId"] not in redundant]
-
-
 def adapt_instance(item, cell_name):
     if item["deviceClass"] == "subcircuit":
         # Bridge looks a master up by device class: each subcircuit is its own device.
@@ -100,40 +71,6 @@ def adapt_instance(item, cell_name):
         # Explicit scientific SI prevents Bridge's bare-number micrometre rule.
         item["sourceParameters"][name] = format(value, "E")
     item["sourceLengthUnit"] = "m"
-
-
-def prepare_manifest(source):
-    """Adapt the Canvas source projection, without applying HES size policies."""
-    if source.get("schema") != SOURCE_SCHEMA:
-        raise ValueError("Expected a Canvas source projection, not an HES target manifest")
-    result = copy.deepcopy(source)
-    result["schema"] = "virtuoso-bridge-exact-schematic-v1"
-    for circuit in result["circuits"]:
-        geometry = circuit["sourceGeometry"]
-        _drop_redundant_port_annotations(geometry)
-        # Bridge's current native interface/check contract uses bidirectional pins.
-        # Keep the original direction as metadata, separate from that target policy.
-        for port in circuit["ports"] + geometry["portOccurrences"] + geometry.get("localBulkLabels", []):
-            port.setdefault("sourceDirection", port["direction"])
-            port["direction"] = "inout"
-        if geometry.get("internalNetMarkers"):
-            raise ValueError(circuit["cellName"] + ": Bridge does not yet preserve internal supply-marker geometry")
-        ports = {port["occurrenceId"] for port in geometry["portOccurrences"]}
-
-        def endpoint(point):
-            if point.get("kind") == "terminal":
-                point["kind"] = "port" if point["instanceId"] in ports else "instance"
-
-        for route in geometry["routes"]:
-            endpoint(route["start"])
-            for step in route["steps"]:
-                endpoint(step)
-        for contact in geometry["contacts"]:
-            for point in contact["endpoints"]:
-                endpoint(point)
-        for item in circuit["instances"]:
-            adapt_instance(item, circuit["cellName"])
-    return bridge_api().load_schematic_manifest(result)
 
 
 def prepare_v3_manifest(cells, bindings):

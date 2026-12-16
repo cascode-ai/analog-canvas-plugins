@@ -1,6 +1,6 @@
 # Offline handover rehearsal
 
-Reproduce the scalar R/C path on the 10 kΩ, 10 nF low-pass reference with xschem bridge 0.1.0-rc.1. Change only the released MCP pair, keeping Node, xschem, ngspice, the drawings, stimulus and Spec fixed. No credentials or production changes are involved. Use a clean Linux account and a reviewed copy of the plugin. Do not run these scripts on substituted designs.
+Reproduce the scalar R/C path on the 10 kΩ, 10 nF low-pass reference with xschem bridge from this checkout. Change only the released MCP pair, keeping Node, xschem, ngspice, the drawings, stimulus and Spec fixed. No credentials or production changes are involved. Use a clean Linux account and a reviewed copy of the plugin. Do not run these scripts on substituted designs.
 
 ## Provision once
 
@@ -9,15 +9,15 @@ Tested on Ubuntu 24.04 x86-64 with Node 24.21.0, Python 3.12.3, GNU tar, gawk, T
 ```sh
 set -eu
 export KIT=$(mktemp -d)
-export OLD="$KIT/0.17.135" NEW="$KIT/0.17.164"
-for v in 0.17.135 0.17.164; do
+export OLD="$KIT/0.17.164" NEW="$KIT/0.17.167"
+for v in 0.17.164 0.17.167; do
   mkdir "$KIT/$v"
   for f in SHA256SUMS.txt interfaces.json analog-canvas-mcp-server-$v.tgz analog-canvas-headless-$v.mjs; do
     curl -fsSL "https://github.com/cascode-ai/analog-canvas/releases/download/mcp-v$v/$f" -o "$KIT/$v/$f"
   done
 done
-(cd "$OLD" && echo "a34ef41bf3b109ffd0d91e34122056972727faafa45e7f9797c28cad333bf8a9  SHA256SUMS.txt" | sha256sum -c -)
-(cd "$NEW" && echo "70169dab0ee9b35ab3a7a6e1da7eeec3ac27d8c54151400ec35e307a6070010f  SHA256SUMS.txt" | sha256sum -c -)
+(cd "$OLD" && echo "70169dab0ee9b35ab3a7a6e1da7eeec3ac27d8c54151400ec35e307a6070010f  SHA256SUMS.txt" | sha256sum -c -)
+(cd "$NEW" && echo "032424474cdde4186335e67c63082c3893a11de11b34b2bb4536eaf1802045af  SHA256SUMS.txt" | sha256sum -c -)
 for d in "$OLD" "$NEW"; do (cd "$d" && sha256sum --ignore-missing -c SHA256SUMS.txt); done
 ```
 
@@ -56,11 +56,11 @@ The script verifies both release sets, recreates fresh MCP installations and inv
 
 | Leg | MCP | Project write | EDA Source write | Requested EDA Source | Expected 1 kHz |
 | --- | --- | --- | --- | --- | --- |
-| Baseline | 0.17.135 | 89 | 2 | 2 | −1.44507 dB |
-| Candidate | 0.17.164 | 93 | 3 | 2 | −1.44507 dB |
-| Restore | 0.17.135 | 89 | 2 | 2 | −1.44507 dB |
+| Baseline | 0.17.164 | 93 | 3 | 3 | −1.44507 dB |
+| Candidate | 0.17.167 | 93 | 3 | 3 | −1.44507 dB |
+| Restore | 0.17.164 | 93 | 3 | 3 | −1.44507 dB |
 
-The candidate reads the original. The restored MCP refuses the candidate's v93 Project with a schemaVersion range ending at 89. This isolates the change to Project compatibility. Keep the old runtime and original Project together. Recover by reopening the saved v89 file and comparing its export, as the script does. Never edit the version number. Hold a shared upgrade while a reader still needs v89. For separate workspaces the candidate passed this scalar example. Requalify other inputs before migrating. A changed digest, missing measurement or failed comparison stops the rehearsal.
+Both releases use Project 93. Compare the returned and original Projects on the restored runtime. Keep the original and both runtimes intact.
 
 For all public examples, set the two MCP environment variables per the [README](README.md) and run `python3 -B tests/native.py "$KIT/all"`. This checks native connectivity for the MOS examples. Only the RC measurement is self-contained. The SKY130 models and the private reference are outside this package.
 
@@ -73,5 +73,5 @@ The device reviewer checks R/C order, units and model scope. The example maintai
 **Human backup checklist, unsigned**
 
 - [ ] Record the reviewed revision, plugin ZIP digest, tool versions and start time.
-- [ ] Reproduce the three legs offline. Inspect the refusal, recovered export, Spec and measurements.
+- [ ] Reproduce the three legs offline. Inspect the returned export, recovered export, Spec and measurements.
 - [ ] Record issues, minutes, storage, recommendation and any conflicts. Sign only your own assessment.

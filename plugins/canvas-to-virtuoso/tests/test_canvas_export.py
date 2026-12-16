@@ -2,7 +2,6 @@
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,29 +22,15 @@ STANDARD_CELLS = {
 
 
 class CanvasExportTest(unittest.TestCase):
-    def export(self, root, project):
-        """The released Canvas MCP's eda-source for the Project's top Cell."""
-        shutil.copyfile(HERE / project, root / "project.icproj.json")
-        top = json.loads((HERE / project).read_text())["topDocumentId"]
-        projection = root / "source.json"
-        request = {"artifact": "eda-source", "documentId": top, "outputPath": str(projection)}
-        exported = subprocess.run(
-            ["node", os.environ["CANVAS_MCP"], "--local", str(root), "--http", "export_file"],
-            input=json.dumps(request), capture_output=True, text=True, timeout=180,
-        )
-        self.assertEqual(exported.returncode, 0, exported.stderr or exported.stdout)
-        self.assertTrue(projection.is_file(), exported.stdout)
-        return projection
-
     def prepare(self, projection, mapping, bundle):
-        return subprocess.run([sys.executable, str(HERE.parent / "prepare.py"), "--input", str(projection),
+        return subprocess.run([sys.executable, str(HERE.parent / "prepare.py"), "--project", str(projection), "--canvas-mcp", os.environ["CANVAS_MCP"],
                                "--process-map", str(mapping), "--process", "demo", "--output", str(bundle)],
                               capture_output=True, text=True)
 
     def test_released_canvas_divider_prepares_for_virtuoso(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            projection = self.export(root, "divider.icproj.json")
+            projection = HERE / "divider.icproj.json"
             bundle = root / "bundle"
             prepared = self.prepare(projection, HERE / "demo-process.json", bundle)
             self.assertEqual(prepared.returncode, 0, prepared.stderr)
@@ -54,12 +39,12 @@ class CanvasExportTest(unittest.TestCase):
             connectivity = {part["reference"]: {pin["pinName"]: pin["netName"] for pin in part["nodes"]}
                             for part in circuit["instances"]}
             self.assertEqual(connectivity, {"R1": {"P": "in", "N": "out"},
-                                           "R2": {"P": "out", "N": "VSS"},
-                                           "V1": {"P": "in", "N": "VSS"}})
+                                           "R2": {"P": "out", "N": "0!"},
+                                           "V1": {"P": "in", "N": "0!"}})
             r1 = next(part for part in circuit["instances"] if part["reference"] == "R1")
             self.assertEqual(r1["sourceParameters"]["value"], "1k")
             self.assertEqual(r1["sourcePosition"], {"x": 260, "y": 80})
-            self.assertEqual(r1["sourcePinPositions"]["P"], {"x": 260, "y": 60})
+            self.assertEqual(next(n["sourcePoint"] for n in r1["nodes"] if n["pinName"] == "P"), {"x": 260, "y": 60})
             report = json.loads((bundle / "preflight.json").read_text())
             self.assertTrue(report["passed"])
             self.assertFalse(report["nativeImportPerformed"])
@@ -71,7 +56,7 @@ class CanvasExportTest(unittest.TestCase):
         # standard-cell-binding test: one declaration per OA master, in CDF terminal order, no body.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            projection = self.export(root, "standard-cells.icproj.json")
+            projection = HERE / "standard-cells.icproj.json"
             missing = self.prepare(projection, HERE / "demo-process.json", root / "unmapped")
             self.assertNotEqual(missing.returncode, 0)
             self.assertIn("missing process-map devices subcircuit:DFQD1 (I2), subcircuit:INVD1 (I0, I1)",

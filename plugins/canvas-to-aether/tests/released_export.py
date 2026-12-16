@@ -11,6 +11,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ReleasedExport(unittest.TestCase):
+    def test_rejects_per_cell_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "plan.json"
+            result = subprocess.run([sys.executable, str(ROOT / "prepare.py"), "--source",
+                str(ROOT / "tests/fixtures/eda-source.json"), "--library", "smoke", "--output", str(output)],
+                capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(output.exists())
+
     def test_prepares_non_top_divider(self):
         project = json.loads((ROOT / "tests/fixtures/divider.icproj.json").read_text(encoding="utf-8"))
         child = copy.deepcopy(project["documents"][0])
