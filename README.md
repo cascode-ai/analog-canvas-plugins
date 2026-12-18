@@ -7,6 +7,8 @@ Tools that run outside [Analog Canvas](https://github.com/cascode-ai/analog-canv
 - **Make or register a plugin.** Follow [CONTRIBUTING.md](CONTRIBUTING.md) and open one pull request.
 - **Report a problem.** [Report a hosted plugin, or a listing that is wrong or unsafe](https://github.com/cascode-ai/analog-canvas-plugins/issues/new?template=report-problem.yml). A registered plugin's own bugs go to its source repository.
 
+For changes inside [Canvas](https://github.com/cascode-ai/analog-canvas#contributing) or to [process devices and models](https://github.com/cascode-ai/analog-canvas-pdks#contribute), see the corresponding contribution guide.
+
 Before relying on a listing, read [RULES.md](RULES.md): what may be listed, what a listing means and when a plugin is removed.
 
 ## Plugins
