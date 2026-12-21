@@ -1,4 +1,4 @@
-"""Translate an eda-source Cell into a checked PyAether import plan."""
+"""Translate a Project Cell into a checked PyAether import plan."""
 
 import argparse
 import copy
@@ -147,8 +147,6 @@ def native_names(cell):
 
 
 def prepare(source, profile, library):
-    if source.get("schema") != "analog-canvas-eda-source-v2" or source.get("rejected"):
-        raise ValueError("Expected a complete analog-canvas-eda-source-v2 export")
     validate_profile(profile)
     cells = copy.deepcopy(source["circuits"])
     for cell in cells:
@@ -204,22 +202,18 @@ def prepare(source, profile, library):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    inputs = parser.add_mutually_exclusive_group(required=True)
-    inputs.add_argument("--source", type=Path, action="append", help="Public eda-source v2 JSON (repeat for batch)")
-    inputs.add_argument("--project", type=Path, help="Canvas Project file to open with the local MCP")
-    parser.add_argument("--document", action="append", help="Exact Canvas document ID for --project")
+    parser.add_argument("--project", type=Path, required=True, help="Canvas .icproj.json file")
+    parser.add_argument("--document", required=True, action="append", help="Exact Canvas document ID for --project")
     parser.add_argument("--profile", type=Path, default=Path(__file__).resolve().parents[1] / "hes.json")
     parser.add_argument("--library", required=True)
     parser.add_argument("--output", type=Path, required=True, help="New import plan JSON")
     args = parser.parse_args()
-    if bool(args.project) != bool(args.document):
-        parser.error("--project requires --document; --source already contains the selected Cells")
+    if not args.project.name.endswith(".icproj.json"):
+        parser.error("Expected a .icproj.json Project")
     try:
-        if args.project:
-            from .project import export_cell
-            sources = [export_cell(args.project, document) for document in args.document]
-        else:
-            sources = [read_json(path) for path in args.source]
+        from .project import export_cell
+        project = args.project.read_bytes()
+        sources = [export_cell(project, document) for document in args.document]
         profile = read_json(args.profile)
         plans = [prepare(source, profile, args.library) for source in sources]
         plan = plans[0]

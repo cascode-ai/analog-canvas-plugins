@@ -5,13 +5,13 @@
   "kind": "tool",
   "runsIn": "Linux command line with Python 3.9–3.13 and a configured Virtuoso Bridge session",
   "worksWith": {
-    "eda-source": "2"
+    "project-file": "93", "eda-source": "3"
   },
   "maintainers": [
     "chenzc24",
     "Arcadia-1"
   ],
-  "version": "0.2.0-rc.2",
+  "version": "0.2.0-rc.3",
   "build": {
     "runtime": "python",
     "build": "python build.py",

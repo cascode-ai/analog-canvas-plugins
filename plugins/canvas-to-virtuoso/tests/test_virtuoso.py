@@ -2,12 +2,20 @@ import copy
 import unittest
 from unittest.mock import Mock, patch
 
-from virtuoso import Virtuoso, prepare_manifest, plan_circuit
+from virtuoso import Virtuoso, adapt_instance, plan_circuit
 from virtuoso_bridge.virtuoso.schematic import manifest as bridge
 
 
+def prepare_manifest(source):
+    manifest = copy.deepcopy(source)
+    for circuit in manifest["circuits"]:
+        for item in circuit["instances"]:
+            adapt_instance(item, circuit["cellName"])
+    return bridge.load_schematic_manifest(manifest)
+
+
 def source_projection():
-    return {"schema": "analog-canvas-eda-source-v2", "circuits": [{
+    return {"schema": "virtuoso-bridge-exact-schematic-v1", "circuits": [{
         "cellName": "one", "instances": [{
             "id": "source-M1", "reference": "M1", "deviceClass": "mos", "kind": "nmos",
             "sourceTarget": "NMOS", "sourcePosition": {"x": 50, "y": 50},
@@ -104,13 +112,6 @@ class VirtuosoTest(unittest.TestCase):
         adapted = prepare_manifest(original)["circuits"][0]["instances"][0]
         self.assertEqual(adapted["sourceParameters"], {"w": "1E-6", "l": "1.5E-7"})
         self.assertEqual(adapted["originalSourceParameters"], {"w": "1", "l": "0.15"})
-
-    def test_unsupported_markers_and_hes_manifests_are_rejected(self):
-        original = source_projection()
-        original["circuits"][0]["sourceGeometry"]["internalNetMarkers"] = [{"netName": "D"}]
-        self.assertRaisesRegex(ValueError, "supply-marker", prepare_manifest, original)
-        original["schema"] = "analog-canvas-hes-pyaether-import-v8"
-        self.assertRaisesRegex(ValueError, "source projection", prepare_manifest, original)
 
     def test_adapter_retains_bridge_verified_no_overwrite_transaction(self):
         spec = prepare_manifest(source_projection())

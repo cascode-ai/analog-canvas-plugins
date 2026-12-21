@@ -12,7 +12,7 @@ The bundle includes the pinned Bridge and dependency wheels for x86-64 Linux
 (manylinux2014-compatible, CPython 3.9 through 3.13). Using Python with venv and pip:
 
 ```sh
-python3 -m zipfile -e canvas-to-virtuoso-0.2.0-rc.2.zip .
+python3 -m zipfile -e canvas-to-virtuoso-0.2.0-rc.3.zip .
 cd canvas-to-virtuoso
 python3 -m venv .venv
 .venv/bin/python -m pip install --no-index --find-links wheelhouse virtuoso-bridge==1.0.0
@@ -24,12 +24,11 @@ masters, pin offsets and parameter names for that PDK.
 
 ## Use with Canvas
 
-The input is the eda-source file Canvas exports for one Cell (format
-`analog-canvas-eda-source-v2`, Canvas MCP 0.17.131 or newer). In the Canvas editor,
-open the Cell and choose **File › Export › EDA Source…**. An Agent with Canvas MCP
-can call `export_file` with `artifact: "eda-source"`, the `documentId` of the Cell
-and an `outputPath`. Canvas writes no file when the Cell uses something this format
-cannot carry, and names the reason in its error.
+Choose **File › Export › Project File…** and save one `.icproj.json`.
+Use Node 24 and the matching Canvas MCP and headless engine (0.17.167).
+The plugin resolves the Project hierarchy internally, using document IDs for
+child calls and terminal member IDs for bit connections. It checks mappings
+before opening Virtuoso.
 
 A call of a subcircuit, such as a standard cell, or of another Cell is placed on the
 master the process map gives under `subcircuit:<name>`, with the pin offsets of that
@@ -39,43 +38,6 @@ master's terminals:
 "subcircuit:INVD1": {"library": "my_stdcells", "cell": "INVD1", "view": "symbol",
                      "pinOffsets": {"I": [-20, 0], "ZN": [20, 0], "VDD": [0, 20], "VSS": [0, -20]}}
 ```
-
-Preparation names every missing subcircuit mapping. For a hierarchy, export
-each Cell and import child schematics first. Create each child's symbol in
-Virtuoso, then map the caller to that symbol view and record its live pin offsets.
-The bundled Bridge can generate a symbol from a schematic. Use pin positions
-that fit the source wiring if the generated symbol puts its terminals on different
-sides of the block. Each mapped master must already exist when import starts.
-
-```sh
-.venv/bin/python prepare.py --input ota.json --process-map process-map.json --process my_pdk --output bundle
-.venv/bin/python import_one.py --input bundle/schematic.json --cell ota --process-map process-map.json --process my_pdk --env /secure/bridge.env --profile lab_a --output import-results
-```
-
-Preparation writes `schematic.json` and `preflight.json` in a new directory after
-all Cells pass planning. The v2 adapter reports unsupported internal supply markers
-and unmapped parameters before opening Virtuoso. Native v2 ports use `inout` and
-keep the original direction as metadata.
-
-A drawn Cell Pin supplies the Virtuoso pin for that name and net. Preparation
-skips loose, duplicate pin annotations. The Bridge labels separate wire
-islands with their net name to preserve their connectivity.
-
-To import several Cells, export each one and repeat `--input` for every file; the
-Cell names must differ. Then use `import_batch.py` in place of `import_one.py` and
-omit `--cell` for all Cells, or repeat it for a subset. The batch preflights every
-selected Cell, checks the live master pin offsets, then imports and verifies one Cell
-at a time with overwrite disabled.
-It stops on the first failure. Inspect `import-journal.jsonl`, `import-result.json`
-and the target library before a retry. Each attempt requires a fresh results directory.
-
-### EDA Source v3
-
-With a Canvas version that offers EDA Source v3, export each Cell using
-`artifact: "eda-source-v3"` or the v3 option in the editor. Pass the v3 JSON files
-to the same `prepare.py --input` command, including every child called by a Cell
-in the batch. The files can be given in any order. Assembly uses document IDs
-for child calls and formal member IDs for bit connections.
 
 Preparation maps an internal Net marker to a junction on its named Net. Each
 formal pin remains a native pin when it shares a Canvas contact with another
@@ -112,21 +74,6 @@ symbols with the expected offsets.
 
 The compiler supports line and polygon artwork, scalar and ordered bus pins,
 and child interfaces without formal parameters. It reports unsupported shapes.
-For an already exported Project, pass `--eda child.v3.json parent.v3.json`
-with the matching Cell projections in place of `--canvas-mcp`.
-
-To preserve measured, stored OA properties on scalar instances, set
-`sourceInstanceProperties` on the selected process using the source document
-and instance IDs. [Bridge process-map contract](https://github.com/chenzc24/virtuoso-bridge-lite/blob/1ed2852fb91113d1833c91219732490e041c0976/skills/virtuoso/references/schematic-manifest-import.md)
-
-For a collapsed array, preparation preserves the order of the exported member
-IDs. When those instances have scalar references in Canvas, pass the
-`reverse-bindings.json` created by Virtuoso to Canvas for the same Project using
-`prepare.py --reverse-bindings FILE`. This restores the original native member
-names. A matching evidence row also restores an ungrouped instance's native
-reference. You can repeat the option for separate reports. Preflight checks the
-array range, bit connections, and process map before native import.
-
 ### Prepare an editable Project
 
 Use the Canvas MCP entry point from a package that supports EDA Source v3.

@@ -209,7 +209,7 @@ test("the Bridge process map can distinguish neither two OA masters with one dev
     ],
   }));
   const projection = {
-    schema: "analog-canvas-eda-source-v2",
+    schema: "analog-canvas-eda-source-v3",
     circuits: [{ cellName: "exported_alias", sourceDocumentId: "main", instances: items }],
   };
   const result = checkBridgeDeviceKeys(b, projection);
@@ -253,7 +253,7 @@ test("Bridge rejects stale polarity, class, invocation and model after matching 
     };
   const check = (override = {}) =>
     checkBridgeDeviceKeys(b, {
-      schema: "analog-canvas-eda-source-v2",
+      schema: "analog-canvas-eda-source-v3",
       circuits: [{ sourceDocumentId: "main", cellName: "demo", instances: [{ ...part, ...override }] }],
     });
   assert.equal(check().deviceKeysCompatible, true);
@@ -272,7 +272,7 @@ test("Bridge rejects stale polarity, class, invocation and model after matching 
   // The symbol and electrical definition contradict each other. Neither can justify a process key.
   p.componentDefinitions[0].electrical.mosBulkClass = "pmos";
   const unproven = checkBridgeDeviceKeys(readReverseBindings(p), {
-    schema: "analog-canvas-eda-source-v2",
+    schema: "analog-canvas-eda-source-v3",
     circuits: [{ sourceDocumentId: "main", cellName: "demo", instances: [part] }],
   });
   assert.equal(unproven.deviceKeysCompatible, false);
@@ -304,7 +304,7 @@ test("a Cell call keys the master it was converted from, and a call of anything 
   };
   const check = (override = {}) =>
     checkBridgeDeviceKeys(b, {
-      schema: "analog-canvas-eda-source-v2",
+      schema: "analog-canvas-eda-source-v3",
       circuits: [{ sourceDocumentId: "main", cellName: "edited", instances: [{ ...call, ...override }] }],
     });
   const ok = check();

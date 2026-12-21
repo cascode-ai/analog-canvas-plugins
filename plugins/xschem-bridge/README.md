@@ -1,22 +1,22 @@
 # xschem bridge
 
-Exchange wired scalar Cells between xschem and Analog Canvas. The CLI asks the released MCP to import structural SPICE, restores placement and wire paths from the drawings, then checks the editable Project against the native netlist. Export uses EDA Source v2 and generates local symbols with the original calls and terminal order. No simulator, PDK or third-party symbol library is bundled.
+Exchange wired scalar Cells between xschem and Analog Canvas. The CLI asks the released MCP to import structural SPICE, restores placement and wire paths from the drawings, then checks the editable Project against the native netlist. Export reads a `.icproj.json` Project and generates local symbols with the original calls and terminal order. No simulator, PDK or third-party symbol library is bundled.
 
 ## Install
 
 Use Linux, Node.js 24 and xschem 3.4.4 with its standard device library. For the review build, use this directory at the reviewed commit. For a released build, download the ZIP and SHA256SUMS.txt from the matching [plugin Release](https://github.com/cascode-ai/analog-canvas-plugins/releases), run `sha256sum -c SHA256SUMS.txt` beside the ZIP, extract into a fresh directory and enter `xschem-bridge`. Keep previous versions side by side. No npm install is needed.
 
-Get [MCP 0.17.135](https://github.com/cascode-ai/analog-canvas/releases/tag/mcp-v0.17.135) as described in [the offline rehearsal](HANDOVER.md). With its four verified files in an absolute directory `$OLD`, run the following from the plugin directory.
+Get [MCP 0.17.167](https://github.com/cascode-ai/analog-canvas/releases/tag/mcp-v0.17.167) as described in [the offline rehearsal](HANDOVER.md). With its four verified files in an absolute directory `$NEW`, run the following from the plugin directory.
 
 ```sh
-mkdir "$OLD/runtime"
-tar -xmzf "$OLD/analog-canvas-mcp-server-0.17.135.tgz" -C "$OLD/runtime"
-export CANVAS_MCP="$OLD/runtime/package/bin/analog-canvas-mcp.mjs"
-export ANALOG_CANVAS_HEADLESS="$OLD/analog-canvas-headless-0.17.135.mjs"
+mkdir "$NEW/runtime"
+tar -xmzf "$NEW/analog-canvas-mcp-server-0.17.167.tgz" -C "$NEW/runtime"
+export CANVAS_MCP="$NEW/runtime/package/bin/analog-canvas-mcp.mjs"
+export ANALOG_CANVAS_HEADLESS="$NEW/analog-canvas-headless-0.17.167.mjs"
 node --test tests/bridge.test.mjs
 ```
 
-The compatibility baseline is Project 89, Agent API 3.0 and EDA Source 2. MCP local mode is version-specific. The same CLI was also tested with MCP 0.17.164 writing Project 93. Never save over the original during an upgrade.
+Use Project 93 with Agent API 3.0. Keep the original Project when changing the runtime.
 
 ## Use with Canvas
 
@@ -31,7 +31,7 @@ node bridge.mjs export "$work/canvas/project.icproj.json" "$work/back"
 node bridge.mjs compare "$work/wrapper.spice" "$work/back/wrapper.spice"
 ```
 
-Open `project.icproj.json` in Canvas. To return an edited Project, export that file from Canvas and give it to `export` with a new output directory. Compare its `canvas.spi` against the newly generated native SPICE. Keep every generated `.sym` and `.sch` together. Inspect xschem's diagnostics even when it exits successfully. Every conversion writes `report.json` with geometry, diagnostics and render receipts, `canvas.spi` and `eda.json`. Treat a failed command's output as incomplete. All outputs may contain sensitive design data.
+Open `project.icproj.json` in Canvas. To return an edited Project, export that file from Canvas and give it to `export` with a new output directory. Compare its `canvas.spi` against the newly generated native SPICE. Keep every generated `.sym` and `.sch` together. Inspect xschem's diagnostics even when it exits successfully. Every conversion writes `report.json` with geometry, diagnostics and render receipts, and `canvas.spi`. Treat a failed command's output as incomplete. All outputs may contain sensitive design data.
 
 For one trusted source Testbench, pass an explicit JSON array as shown in [bench.json](examples/bench.json). Use the top Cell name as the single subcircuit binding. The bridge remaps that binding, verifies the Testbench on reopen and exports it separately only with explicit opt-in. Review every file and dependency before opening, sharing or running it.
 

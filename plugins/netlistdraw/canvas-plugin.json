@@ -1,0 +1,11 @@
+{
+  "id": "netlistdraw",
+  "name": "NetlistDraw",
+  "description": "Automatically lays out SPICE and Spectre netlists as editable Analog Canvas Projects with placed symbols, wires, and hierarchical Cells.",
+  "kind": "tool",
+  "runsIn": "Web browser or Node.js 20.19+ command line",
+  "worksWith": { "project-file": "58" },
+  "maintainers": ["flxkrlv"],
+  "source": "https://github.com/flxkrlv/NetlistDraw",
+  "install": "npm install -g @netlistdraw/cli"
+}

@@ -1,3 +1,4 @@
+import {pathToFileURL} from 'node:url'
 import {spawn} from 'node:child_process'
 import {createInterface} from 'node:readline'
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs'
@@ -54,19 +55,52 @@ export async function stage(dir, top, spice) {
   })
 }
 
+function scalar(cell) {
+  const names = new Map(cell.nets.map(n => [n.id,n.netlistName]))
+  const g = cell.sourceGeometry
+  assert(!cell.instanceGroups.length && cell.ports.every(p => p.members.length === 1),
+    'xschem requires scalar ports and individual instances')
+  for (const item of cell.instances) {
+    item.sourcePinPositions = Object.fromEntries(item.nodes.map(n => [n.pinName,n.sourcePoint]))
+    assert.equal(Object.keys(item.sourcePinPositions).length,item.nodes.length,'Vector terminal')
+    for (const n of item.nodes) n.netName = names.get(n.netId)
+  }
+  for (const p of g.portOccurrences) {
+    const port = cell.ports.find(port => port.id === p.portId)
+    Object.assign(p,{name:port.name,netName:names.get(port.members[0].netId),sourcePosition:p.sourcePoint})
+  }
+  for (const route of g.routes) {
+    assert(names.has(route.netId),'Unsupported bus route')
+    route.netName = names.get(route.netId)
+  }
+  return cell
+}
+
 export async function readback(dir, project, check = true) {
   mkdirSync(dir)
   save(join(dir, 'project.icproj.json'), project)
   return local(dir, false, async call => {
+    const engine = await import(pathToFileURL(process.env.ANALOG_CANVAS_HEADLESS))
+    const parsed = engine.projectCellForPlugin && engine.parseProject(JSON.stringify(project))
     const circuits = []
     const checks = []
     for (const [i, doc] of project.documents.entries()) {
       const documentId = doc.id
       const outputPath = join(dir, i + '.json')
-      await call('export_file', {artifact: 'eda-source', documentId, outputPath})
-      const eda = json(outputPath)
-      assert.equal(eda.schema, 'analog-canvas-eda-source-v2')
-      circuits.push(...eda.circuits)
+      let eda
+      if (parsed) {
+        const result = engine.projectCellForPlugin(parsed,documentId)
+        assert.equal(result.status,'ready',JSON.stringify(result.diagnostics))
+        eda = result.source
+      } else {
+        // Pinned 0.17.167 provides the same projection through its local workspace.
+        await call('export_file', {artifact: 'eda-source-v3', documentId, outputPath})
+        eda = json(outputPath)
+      }
+      assert.equal(eda.schema, 'analog-canvas-eda-source-v3')
+      assert.equal(eda.circuits.length,1)
+      assert.equal(eda.circuits[0].sourceDocumentId,documentId)
+      circuits.push(scalar(eda.circuits[0]))
       if (check) {
         const verify = await call('verify', {documentId})
         assert.equal(verify.errors, 0, JSON.stringify(verify))

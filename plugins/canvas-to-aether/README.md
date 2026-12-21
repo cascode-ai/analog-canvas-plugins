@@ -4,31 +4,23 @@ Convert a Canvas Cell into an Aether schematic. The workstation prepares a JSON 
 
 ## Install
 
-Download `canvas-to-aether-<version>.zip` and `SHA256SUMS.txt` from the same release, check the digest, and copy the verified ZIP to the workstation and the licensed Aether host. The ZIP creates a `canvas-to-aether` folder; run the commands below from it. The converter uses only the Python 3.9+ standard library, so preparing from a saved eda-source file works offline.
+Download `canvas-to-aether-<version>.zip` and `SHA256SUMS.txt` from the same release, check the digest, and copy the verified ZIP to the workstation and the licensed Aether host. The ZIP creates a `canvas-to-aether` folder; run the commands below from it. Use Python 3.9 or newer.
 
 ```sh
 sha256sum -c SHA256SUMS.txt
-python3 -m zipfile -e canvas-to-aether-0.2.0-rc.1.zip .
+python3 -m zipfile -e canvas-to-aether-0.2.0-rc.2.zip .
 cd canvas-to-aether
 ```
 
-To open a Project directly, use Node.js 24 and a Canvas MCP release advertising `eda-source 2` in its `interfaces.json`. Set `CANVAS_MCP` to its extracted `package/bin/analog-canvas-mcp.mjs` and `ANALOG_CANVAS_HEADLESS` to the matching released headless bundle.
+To open a Project directly, use Node.js 24 and Canvas MCP 0.17.167. Set `CANVAS_MCP` to its extracted `package/bin/analog-canvas-mcp.mjs` and `ANALOG_CANVAS_HEADLESS` to the matching released headless bundle.
 
 ## Use with Canvas
-
-Choose the Cell in Canvas and export its eda-source JSON. Prepare the import with one command:
-
-```sh
-python prepare.py --source ota.json --library demo_ota --output plan.json
-```
-
-With a compatible MCP, select a Cell directly by its document ID:
 
 ```sh
 python prepare.py --project project.icproj.json --document ota-id --library demo_ota --output plan.json
 ```
 
-Repeat `--source` for exported files, or repeat `--document` for Cells in the same Project. The output path must be new. Each target Cell name must start with a letter and contain only ASCII letters, digits and underscores. To rename a Cell, supply a profile with `"cellNames": {"document-id": "new_name"}`.
+Choose **File › Export › Project File…** in Canvas. Repeat `--document` for Cells in the same Project. The output path must be new. Each target Cell name must start with a letter and contain only ASCII letters, digits and underscores. To rename a Cell, supply a profile with `"cellNames": {"document-id": "new_name"}`.
 
 Copy the plan and the plugin to the licensed host. Start a Python environment that can import `pyAether` and see the configured technology, symbol libraries and graphical pin masters. Supply the absolute path of an existing library parent. Choose a new library name during preparation and a new results directory for each import.
 
